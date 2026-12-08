@@ -40,6 +40,8 @@ from rag.pacing import retry_delay_seconds
 logger = logging.getLogger(__name__)
 
 COLLECTION_NAME = "rubin_scout_kb"
+# Passages retrieved for each question and given to the model as context.
+RETRIEVAL_K = 6
 
 # ── Condense prompt ────────────────────────────────────────────────────────────
 # Used ONLY when there is prior history. Rewrites an ambiguous follow-up into
@@ -504,7 +506,7 @@ def _answer(question: str, history: list[dict]) -> dict:
 
     # Step 2: retrieve using the standalone question
     with _reporting_failures("embedding", EMBEDDING_MODEL):
-        docs = vectorstore.similarity_search(standalone, k=4)
+        docs = vectorstore.similarity_search(standalone, k=RETRIEVAL_K)
 
     # Step 3: generate answer with full history for conversational phrasing
     answer_prompt_value = _ANSWER_PROMPT.invoke(

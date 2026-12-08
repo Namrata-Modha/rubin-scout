@@ -19,6 +19,17 @@ function errorText(err) {
   return "Something went wrong. Please try again.";
 }
 
+// ── Source chip labels ────────────────────────────────────────────────────
+
+// One label per distinct source, in the order first seen. The API sends the
+// class of a cosmos.js passage in metadata.class_key.
+function chipLabels(sources) {
+  const labels = sources.map((s) =>
+    s.metadata?.class_key ? `${s.source} — ${s.metadata.class_key}` : s.source
+  );
+  return [...new Set(labels)];
+}
+
 // ── Individual message bubble ─────────────────────────────────────────────
 
 function MessageBubble({ msg }) {
@@ -51,19 +62,14 @@ function MessageBubble({ msg }) {
         </div>
         {msg.sources?.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-1">
-            {msg.sources.map((s, i) => {
-              const label = s.class_key
-                ? `${s.source} — ${s.class_key}`
-                : s.source;
-              return (
-                <span
-                  key={i}
-                  className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-white/35"
-                >
-                  {label}
-                </span>
-              );
-            })}
+            {chipLabels(msg.sources).map((label) => (
+              <span
+                key={label}
+                className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-white/35"
+              >
+                {label}
+              </span>
+            ))}
           </div>
         )}
       </div>
