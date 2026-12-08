@@ -12,8 +12,8 @@ Two modes, because the same embeddings class serves two very different callers:
   it paces itself and waits out 429s (any single wait capped at
   MAX_PATIENT_WAIT_SECONDS; a longer ask means a daily quota and raises).
 * patient=False -- the live chat assistant. A visitor is waiting inside a
-  worker thread, so it keeps the original short behaviour: at most 3 attempts
-  with a 1-10 s backoff, never sleeping out a server-requested delay.
+  worker thread and the free tier is small, so a 429 is raised at once and any
+  other error gets one retry.
 
 This module has no third-party imports so it can be tested anywhere; the clock
 and sleep are injectable so tests run instantly.
@@ -32,8 +32,10 @@ DEFAULT_MAX_PER_MINUTE = 90
 # Patient mode: 429s are expected and worth waiting out.
 MAX_RATE_LIMIT_ATTEMPTS = 8
 MAX_PATIENT_WAIT_SECONDS = 90.0
-# Default (query-time) mode, and non-429 errors in either mode.
+# Patient mode, non-429 errors.
 MAX_OTHER_ATTEMPTS = 3
+# Default (query-time) mode. A 429 gets no retry at all.
+MAX_QUICK_ATTEMPTS = 2
 MAX_QUICK_WAIT_SECONDS = 10.0
 _SLACK_SECONDS = 1.0
 _MAX_BACKOFF_SECONDS = 60.0
@@ -109,17 +111,16 @@ def call_with_retry(
 ) -> T:
     """Call ``fn``, retrying failures.
 
-    patient=False (default, for a visitor waiting on a request): at most
-    MAX_OTHER_ATTEMPTS attempts with a 1-10 s backoff. A 429's requested delay
-    is NOT waited out -- it is retried like any error and then raised -- so no
-    call sleeps longer than MAX_QUICK_WAIT_SECONDS.
+    patient=False (default, for a visitor waiting on a request): a 429 is raised
+    at once; any other error gets at most MAX_QUICK_ATTEMPTS attempts, one second
+    apart.
 
     patient=True (the offline build): a 429 waits at least the delay the API
     asked for (plus a second of slack), or an exponential backoff if it named
     none, up to MAX_RATE_LIMIT_ATTEMPTS attempts. Any single wait is capped at
     MAX_PATIENT_WAIT_SECONDS; if the API asks for more (a daily quota) it
     raises EmbeddingQuotaExhausted instead of sleeping for hours. Other errors
-    get the short retry.
+    get MAX_OTHER_ATTEMPTS attempts with a short backoff.
 
     If a limiter is given, every attempt goes through it, so retries are paced.
     """
@@ -147,6 +148,8 @@ def call_with_retry(
                 )
                 sleep(min(wait, MAX_PATIENT_WAIT_SECONDS))
             else:
-                if attempt >= MAX_OTHER_ATTEMPTS:
+                if not patient and is_rate_limited(exc):
+                    raise
+                if attempt >= (MAX_OTHER_ATTEMPTS if patient else MAX_QUICK_ATTEMPTS):
                     raise
                 sleep(min(2.0 ** (attempt - 1), MAX_QUICK_WAIT_SECONDS))

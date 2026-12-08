@@ -127,12 +127,25 @@ def test_other_errors_get_a_short_retry_then_raise():
 
     with pytest.raises(ValueError):
         call_with_retry(fn, limiter, clock.sleep)
-    assert len(calls) == pacing.MAX_OTHER_ATTEMPTS
+    assert len(calls) == pacing.MAX_QUICK_ATTEMPTS == 2
+
+
+def test_patient_mode_still_tries_other_errors_three_times():
+    clock = FakeClock()
+    calls = []
+
+    def fn():
+        calls.append(1)
+        raise ValueError("server hiccup")
+
+    with pytest.raises(ValueError):
+        call_with_retry(fn, None, clock.sleep, patient=True)
+    assert len(calls) == pacing.MAX_OTHER_ATTEMPTS == 3
 
 
 # --- default (query-time) mode vs patient (build) mode ---------------------------
 
-def test_default_mode_gives_up_quickly_on_a_429_and_never_sleeps_long():
+def test_default_mode_does_not_retry_a_429():
     """The live chat path: a visitor is waiting, so no waiting out a 21 s delay."""
     clock = FakeClock()
     calls = []
@@ -143,10 +156,8 @@ def test_default_mode_gives_up_quickly_on_a_429_and_never_sleeps_long():
 
     with pytest.raises(RateLimitError):
         call_with_retry(fn, None, clock.sleep)           # patient defaults to False
-    assert len(calls) == pacing.MAX_OTHER_ATTEMPTS == 3
-    assert clock.sleeps                                   # it did back off a little
-    assert max(clock.sleeps) <= 10.0
-    assert sum(clock.sleeps) <= 10.0 * 2                  # two gaps between 3 attempts
+    assert len(calls) == 1
+    assert clock.sleeps == []
 
 
 def test_default_mode_still_recovers_from_a_transient_failure():
@@ -156,7 +167,7 @@ def test_default_mode_still_recovers_from_a_transient_failure():
     def fn():
         calls.append(1)
         if len(calls) == 1:
-            raise RateLimitError("21s")
+            raise ConnectionError("503 overloaded")
         return "vector"
 
     assert call_with_retry(fn, None, clock.sleep) == "vector"
@@ -369,9 +380,9 @@ def test_the_build_constructs_its_embeddings_in_patient_mode(builder, monkeypatc
     assert seen["kwargs"] == {"patient": True}
 
 
-def test_a_persistent_429_through_the_real_class_makes_exactly_three_requests(monkeypatch):
+def test_a_persistent_429_through_the_real_class_makes_exactly_one_request(monkeypatch):
     """The chat path (default mode, embed_query): no hidden outer retry multiplies
-    the attempts, and no sleep exceeds 10 s."""
+    the attempts, and nothing is slept."""
     pytest.importorskip("google.genai")
     pytest.importorskip("langchain_core")
     from rag.embeddings import GeminiEmbeddings
@@ -390,8 +401,8 @@ def test_a_persistent_429_through_the_real_class_makes_exactly_three_requests(mo
     with pytest.raises(RateLimitError):
         emb.embed_query("what is a kilonova?")
 
-    assert len(requests) == 3
-    assert max(clock.sleeps) <= 10.0
+    assert len(requests) == 1
+    assert clock.sleeps == []
     assert sum(clock.sleeps) <= 10.0 * (len(requests) - 1)
 
 

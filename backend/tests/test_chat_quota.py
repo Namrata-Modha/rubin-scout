@@ -9,7 +9,7 @@ pytest.importorskip("langchain_core")
 pytest.importorskip("langchain_google_genai")
 pytest.importorskip("langchain_postgres")
 
-from google.api_core.exceptions import ResourceExhausted  # noqa: E402
+from google.api_core.exceptions import ResourceExhausted, ServiceUnavailable  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 
 from app.main import app  # noqa: E402
@@ -81,7 +81,7 @@ def use(monkeypatch, llm, store=None):
 
 # --- how the model is built ---------------------------------------------------------
 
-def test_the_chat_model_is_built_with_one_attempt_and_a_30_second_timeout(monkeypatch):
+def test_the_chat_model_is_built_with_no_library_retry_and_a_30_second_timeout(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@localhost/db")
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
     monkeypatch.setattr(chain, "_components", {})
@@ -90,7 +90,7 @@ def test_the_chat_model_is_built_with_one_attempt_and_a_30_second_timeout(monkey
 
     llm = chain._get_components()["llm"]
 
-    assert llm.max_retries == 1
+    assert llm.max_retries == 0
     assert llm.timeout == 30
 
 
@@ -128,18 +128,18 @@ def test_a_429_from_the_embedding_service_gets_the_same_reply(monkeypatch):
     assert chain.ask("What is a nova?") == BUSY_REPLY      # "retry in 5s": short, so busy
 
 
-def test_other_errors_are_still_retried_briefly_and_then_raised_as_themselves(monkeypatch, _clean):
+def test_other_errors_are_not_retried_and_are_raised_as_themselves(monkeypatch, _clean):
     llm = FakeLLM(ValueError("boom"))
     use(monkeypatch, llm)
 
     with pytest.raises(ValueError):             # the real error, not a tenacity RetryError
         chain.ask("What is a nova?")
-    assert llm.calls == 3
-    assert all(s <= 10 for s in _clean)
+    assert llm.calls == 1
+    assert _clean == []
 
 
 def test_a_transient_error_then_success_still_answers(monkeypatch):
-    llm = FakeLLM(ValueError("blip"), "A nova is a flare.")
+    llm = FakeLLM(ServiceUnavailable("blip"), "A nova is a flare.")
     use(monkeypatch, llm)
     assert chain.ask("What is a nova?")["answer"] == "A nova is a flare."
     assert llm.calls == 2
