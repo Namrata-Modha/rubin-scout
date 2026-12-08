@@ -154,7 +154,7 @@ For poorly localized events (no centroid available), falls back to time-window-o
 The frontend's `cosmos.js` module transforms raw astronomy data into accessible language:
 
 - Classification codes mapped to names, emoji, one-line summaries, and full descriptions
-- RA/Dec coordinates mapped to approximate constellation names
+- RA/Dec coordinates mapped to a rough constellation guide that often shows "deep space" or a general direction
 - Timestamps formatted as relative time ("3 days ago") and human dates
 - Each alert gets a generated summary sentence combining type, location, and observation history
 

@@ -18,7 +18,7 @@ How Rubin Scout processes astronomical data, what cross-matching it performs, an
 
 **What data sources does Rubin Scout use?** The IAU Transient Name Server (reported discoveries), ALeRCE (machine-learning classifications and ZTF light curves), the Fink broker (ZTF alerts daily and Rubin/LSST alerts every 15 minutes), GWOSC (gravitational wave events), SIMBAD (catalog cross-matches), the Legacy Survey (sky images) and CHIME/FRB (fast radio bursts).
 
-**What can't the site do yet?** It cannot search for optical counterparts of gravitational wave events: no skymaps are ingested yet, so that search returns HTTP 422 for every event. It is not real-time; it checks its sources on a schedule. It does not classify objects itself, and Rubin alerts have no kilonova or superluminous-supernova tag. Catalog matches are by position only, and constellation names are approximate.
+**What can't the site do yet?** It cannot search for optical counterparts of gravitational wave events: no skymaps are ingested yet, so that search returns HTTP 422 for every event. It is not real-time; it checks its sources on a schedule. It does not classify objects itself, and Rubin alerts have no kilonova or superluminous-supernova tag. Catalog matches are by position only. The constellation label is only a rough guide that recognises about a quarter of the 88 constellations, so for much of the sky it says "deep space" or just "the northern sky" or "the southern sky".
 
 **How bright are supernovae, kilonovae and other transients?** Supernovae are extremely bright: one can briefly outshine its entire host galaxy before fading. Superluminous supernovae are brighter still. Kilonovae are much fainter than ordinary supernovae and fade within days. Novae are much fainter again. Quasars and other active galactic nuclei can appear far brighter than ordinary galaxies. How bright any of them looks from Earth also depends on its distance, so a powerful explosion can still look very faint.
 
@@ -129,7 +129,7 @@ Rubin Observatory's alerts reach Rubin Scout through a separate Fink deployment 
 **No kilonova or SLSN.** LSST has no kilonova or superluminous-supernova tag or score, so those never appear for Rubin alerts.
 
 **What the detail page shows.** Each section appears only when there is data for it:
-- **Direction, declination, observation time and filter band**, with an approximate constellation.
+- **Direction, declination, observation time and filter band**, with a rough constellation guide that often shows "deep space" or a general direction.
 - **Brightness:** an AB magnitude when the difference flux is positive, the difference flux in nanojanskys, and the signal-to-noise ratio. A negative difference flux means the source is fainter than the reference image, so it has no magnitude and is shown as fading.
 - **Detection quality:** Rubin's reliability score, with its version.
 - **Fink LSST classifiers:** only the classifiers Fink actually ran. These are the CATS confidence, SuperNNova supernova-versus-other and early Type Ia. A CATS score is hidden when CATS did not run, and its class number is never shown.
@@ -161,7 +161,7 @@ For each ingested object, Rubin Scout queries SIMBAD within 5 arcseconds. This i
 - RA in degrees (0 to 360), Dec in degrees (-90 to +90)
 - PostGIS geography column for proper great-circle distance calculations
 - Cone search radius specified in arcseconds
-- Constellation boundaries use simplified rectangular approximations (see limitations below)
+- The constellation label is a rough guide that often shows "deep space" or a general direction (see limitations below)
 
 ## Time Conventions
 
@@ -177,7 +177,7 @@ Rubin Scout's `cosmos.js` module maps every classification to:
 - A human-readable name and one-line summary
 - An emoji identifier for quick visual scanning
 - A full paragraph explaining what the event type is and why it matters
-- An approximate constellation name derived from RA/Dec coordinates
+- A rough constellation guide from RA/Dec coordinates, which often shows "deep space" or a general direction
 
 **This is not "dumbing down" the science.** It's making the same information accessible to multiple audiences:
 - Professional astronomers can use the API for raw data
@@ -197,7 +197,7 @@ The raw data (RA/Dec, MJD, magnitude, classifier probabilities) is always availa
 
 4. **Light curves are stored as-is.** No host-galaxy subtraction, extinction correction, or photometric recalibration is applied. These are tasks for dedicated photometry pipelines, not downstream visualization tools.
 
-5. **Constellation mapping is approximate.** Uses simplified rectangular boundaries for quick position-to-constellation lookup, not the official IAU boundaries. Accurate for "it's in the direction of Orion" context, not for precise boundary determination.
+5. **The constellation label is only a rough guide.** Uses simplified rectangular boundaries for quick position-to-constellation lookup, not the official IAU boundaries. It often shows "deep space" or a general direction.
 
 6. **Ingestion is polling-based (15-minute intervals).** The current system polls TNS daily and ALeRCE every 15 minutes via REST APIs. This is not real-time. The planned Kafka consumer will reduce latency to seconds for ALeRCE alerts.
 

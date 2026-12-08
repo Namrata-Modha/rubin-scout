@@ -51,7 +51,9 @@ def test_the_observatory_and_brightness_answers_say_what_visitors_ask():
 
 def test_the_known_limits_are_stated_plainly():
     answers = faq()
-    assert "422" in answers["What can't the site do yet?"]
+    limits = answers["What can't the site do yet?"]
+    assert "422" in limits
+    assert "constellation" in limits and "deep space" in limits
     assert ("not affiliated with the Vera C. Rubin Observatory"
             in answers["Is Rubin Scout affiliated with the Rubin Observatory?"])
 
