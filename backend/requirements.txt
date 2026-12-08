@@ -19,7 +19,11 @@ geoalchemy2==0.15.2
 # Astronomy
 alerce==1.4.0
 astropy>=6.1.0
-astroquery>=0.4.7
+# Upper bounds: newest releases the suite has passed on. astroquery changes
+# behaviour in patch releases (0.4.12 added a SIMBAD host), so its bound is a
+# patch. pyvo comes with astroquery; crossmatch.py also relies on it directly.
+astroquery>=0.4.7,<0.4.13
+pyvo>=1.5,<1.11
 
 # Data processing
 pandas==2.2.3

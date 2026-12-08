@@ -212,6 +212,14 @@ from requests.adapters import HTTPAdapter  # noqa: E402
 
 CDS = "simbad.cds.unistra.fr"
 HARVARD = "simbad.harvard.edu"
+EXTRA = "simbad.extra-mirror.example"     # a host a library update might add
+
+
+@pytest.fixture
+def fixed_server_list(monkeypatch):
+    """What astroquery lists, pinned, with an extra host and in another order,
+    so the expectations cannot depend on the installed release."""
+    monkeypatch.setattr(xm.simbad_conf, "servers_list", [EXTRA, HARVARD, CDS])
 
 
 def _objs(n):
@@ -230,11 +238,13 @@ def _by_host(down: set):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("fixed_server_list")
 async def test_default_host_is_cds_then_the_mirror():
     assert EnrichmentService()._simbad_hosts() == [CDS, HARVARD]
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("fixed_server_list")
 async def test_simbad_server_setting_picks_the_primary_and_the_other_is_the_fallback():
     svc = EnrichmentService()
     with patch("app.enrichment.crossmatch.get_settings") as gs:
@@ -243,12 +253,39 @@ async def test_simbad_server_setting_picks_the_primary_and_the_other_is_the_fall
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("fixed_server_list")
 async def test_an_unknown_simbad_server_falls_back_to_the_default_with_a_warning(caplog):
     svc = EnrichmentService()
     with patch("app.enrichment.crossmatch.get_settings") as gs, caplog.at_level(logging.WARNING):
         gs.return_value.simbad_server = "simbad.example.org"
         assert svc._simbad_hosts() == [CDS, HARVARD]
     assert "simbad.example.org" in caplog.text
+
+
+def test_an_extra_host_in_the_library_list_is_ignored(fixed_server_list, caplog):
+    svc = EnrichmentService()
+    assert xm.SIMBAD_HOSTS == (CDS, HARVARD)
+    assert svc._simbad_hosts() == [CDS, HARVARD]
+    # Not even when SIMBAD_SERVER names it.
+    with patch("app.enrichment.crossmatch.get_settings") as gs, caplog.at_level(logging.WARNING):
+        gs.return_value.simbad_server = EXTRA
+        assert svc._simbad_hosts() == [CDS, HARVARD]
+    assert EXTRA in caplog.text
+
+
+def test_a_host_the_library_no_longer_lists_is_left_out(monkeypatch):
+    monkeypatch.setattr(xm.simbad_conf, "servers_list", [EXTRA, HARVARD])
+    assert EnrichmentService()._simbad_hosts() == [HARVARD]
+
+
+def test_if_the_library_lists_neither_host_calls_fail_instead_of_crashing(monkeypatch):
+    monkeypatch.setattr(xm.simbad_conf, "servers_list", [EXTRA])
+    xm._simbad_clients.clear()
+    svc = EnrichmentService()
+    assert svc._simbad_hosts() == [CDS, HARVARD]
+    with pytest.raises(xm.SimbadUnavailable):
+        svc._query_simbad_host(CDS, 1.0, 2.0)       # the real client refuses the name
+    assert xm._simbad_clients == {}
 
 
 @pytest.mark.asyncio
@@ -281,6 +318,7 @@ async def test_a_healthy_primary_never_touches_the_mirror(caplog):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("fixed_server_list")
 async def test_both_hosts_failing_still_ends_the_step_after_three_failures(caplog):
     svc = EnrichmentService()
     svc.enrich_object, calls = _by_host(down={CDS, HARVARD})
@@ -295,6 +333,7 @@ async def test_both_hosts_failing_still_ends_the_step_after_three_failures(caplo
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("fixed_server_list")
 async def test_the_mirror_failing_after_the_switch_counts_toward_the_stop():
     """CDS fails once, the mirror answers once, then the mirror dies: the
     consecutive count restarts at the answer and still reaches the cap."""
@@ -348,6 +387,7 @@ def test_an_empty_answer_is_none_but_any_other_exception_is_unavailable():
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("fixed_server_list")
 async def test_a_failed_adapter_mount_ends_the_step_with_failures_not_a_full_enrichment(caplog):
     """If the timeout seam breaks (AttributeError on the session mount) every
     call must count as a host failure -- not read as 'answered, no match'."""

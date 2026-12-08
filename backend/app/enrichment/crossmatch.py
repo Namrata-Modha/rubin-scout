@@ -61,6 +61,12 @@ SIMBAD_MAX_CONSECUTIVE_TIMEOUTS = 3
 SIMBAD_CONNECT_TIMEOUT_SECONDS = 5.0
 SIMBAD_READ_TIMEOUT_SECONDS = 10.0
 
+# The only SIMBAD hosts this app calls, in default order. Explicit on purpose:
+# astroquery's servers_list changes between releases (0.4.12 added
+# simbad.idia.ac.za), and a dependency update must not silently change which
+# hosts production calls.
+SIMBAD_HOSTS = ("simbad.cds.unistra.fr", "simbad.harvard.edu")
+
 
 class SimbadUnavailable(Exception):
     """A SIMBAD host could not be reached or did not answer in time.
@@ -155,8 +161,12 @@ class EnrichmentService:
 
     def _simbad_hosts(self) -> list[str]:
         """SIMBAD hosts in the order to try them: the configured one, then the
-        other mirror astroquery knows about."""
-        servers = list(simbad_conf.servers_list)
+        other. Only names from SIMBAD_HOSTS that astroquery also lists."""
+        listed = set(simbad_conf.servers_list)
+        # If astroquery listed neither, keep ours: its client refuses an unlisted
+        # server, so each call fails as "host unavailable" and nothing is sent,
+        # instead of an IndexError here.
+        servers = [h for h in SIMBAD_HOSTS if h in listed] or list(SIMBAD_HOSTS)
         primary = get_settings().simbad_server
         if primary not in servers:
             logger.warning(
