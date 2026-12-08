@@ -2,6 +2,30 @@
 
 How Rubin Scout processes astronomical data, what cross-matching it performs, and how to interpret the results. Written for astronomers evaluating the tool's scientific utility, and for curious non-experts who want to understand what's happening under the hood.
 
+## About Rubin Scout and the Rubin Observatory
+
+**What is Rubin Scout?** Rubin Scout is an open-source website for exploring things that change in the sky, such as supernovae, gravitational wave events and fast radio bursts. It gathers discoveries from several public sources into one searchable database, adds classifications and catalog matches, and explains them in plain language. It is meant for students, citizen scientists and researchers new to this field. It does not run its own telescope.
+
+**What is the Vera C. Rubin Observatory?** The Vera C. Rubin Observatory is an astronomy facility on Cerro Pachón in Chile that surveys the southern-hemisphere sky. It has the 8.4-metre Simonyi Survey Telescope and the 3.2-gigapixel LSST Camera, and it carries out the Legacy Survey of Space and Time (LSST). It is named after Vera Rubin, an astronomer whose work gave the first convincing evidence for dark matter. Rubin Scout is a separate project and is not part of the observatory.
+
+**What is LSST (the Legacy Survey of Space and Time)?** LSST is the ten-year sky survey carried out by the Vera C. Rubin Observatory in Chile. The observatory images the southern-hemisphere sky again and again, so that changes can be spotted by comparing new images with older ones. Each change it detects produces an alert. On Rubin Scout, "LSST alerts" and "Rubin alerts" mean the same thing.
+
+**What is an astronomical alert, and what is a transient?** A transient is something in the sky that appears, brightens or fades over a limited time, such as an exploding star. An alert is an automatic notice that a survey sends when it sees something change at a position in the sky. An alert is not proof of what the object is: it may be a supernova, a variable object, or even an image artifact, until further observations settle it.
+
+**What is Fink, and how do Rubin alerts reach this site?** Fink is an open, community-driven alert broker: a service that receives a survey's alerts, adds information such as classifier scores, and lets people pick out the ones they care about. Rubin sends its alerts to community brokers, and Fink is one of them. Rubin Scout asks Fink's LSST service for five curated selections of alerts every 15 minutes. Alerts only exist while Rubin is observing.
+
+**Is Rubin Scout affiliated with the Rubin Observatory?** No. Rubin Scout is not affiliated with the Vera C. Rubin Observatory. It is an independent open-source project that uses publicly available data, including Rubin alerts passed on by the Fink broker.
+
+**What data sources does Rubin Scout use?** The IAU Transient Name Server (reported discoveries), ALeRCE (machine-learning classifications and ZTF light curves), the Fink broker (ZTF alerts daily and Rubin/LSST alerts every 15 minutes), GWOSC (gravitational wave events), SIMBAD (catalog cross-matches), the Legacy Survey (sky images) and CHIME/FRB (fast radio bursts).
+
+**What can't the site do yet?** It cannot search for optical counterparts of gravitational wave events: no skymaps are ingested yet, so that search returns HTTP 422 for every event. It is not real-time; it checks its sources on a schedule. It does not classify objects itself, and Rubin alerts have no kilonova or superluminous-supernova tag. Catalog matches are by position only, and constellation names are approximate.
+
+**How bright are supernovae, kilonovae and other transients?** Supernovae are extremely bright: one can briefly outshine its entire host galaxy before fading. Superluminous supernovae are brighter still. Kilonovae are much fainter than ordinary supernovae and fade within days. Novae are much fainter again. Quasars and other active galactic nuclei can appear far brighter than ordinary galaxies. How bright any of them looks from Earth also depends on its distance, so a powerful explosion can still look very faint.
+
+**What is a magnitude?** Magnitude is the scale astronomers use for brightness, and it runs backwards: a lower number means a brighter object. Each step of one magnitude is a factor of about 2.5 in brightness. The faintest stars visible to the naked eye are about magnitude 6, so something at magnitude 20 needs a telescope. Rubin Scout shows magnitudes on its alert and object pages.
+
+**How long do transients last?** It depends on the type. Kilonovae last days. Novae last days to weeks. Type Ia, Type II and Type Ib/c supernovae last weeks to months, and superluminous supernovae months. Tidal disruption events, where a black hole tears a star apart, last months to years. Active galactic nuclei, blazars and quasars keep varying unpredictably.
+
 ## What Rubin Scout Is (and Isn't)
 
 Rubin Scout is a **downstream visualization and cross-matching tool**. It does not classify alerts, run photometric pipelines, or process raw telescope data. It consumes transient discoveries from the IAU Transient Name Server (TNS), enriches them with machine learning classifications from ALeRCE, cross-matches them with astronomical catalogs, and provides gravitational wave counterpart search functionality.
