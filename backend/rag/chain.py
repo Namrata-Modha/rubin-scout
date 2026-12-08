@@ -282,10 +282,14 @@ def _invoke_llm(llm, prompt_value):
     return llm.invoke(prompt_value)
 
 
+# What the answer prompt tells the model to say when the context lacks the answer.
 NO_INFO_LINE = "I don't have information about that."
+# What we say when the model's reply held no readable text. Deliberately different
+# from NO_INFO_LINE: that one is a statement about the knowledge base.
+TROUBLE_MESSAGE = "The assistant had trouble answering that. Please try again."
 
 
-def _reply_text(reply, default: str = NO_INFO_LINE) -> str:
+def _reply_text(reply, default: str = "") -> str:
     """The plain text of a chat model reply, whatever shape ``content`` has.
 
     Gemini models can return ``AIMessage.content`` as a list of content parts
@@ -293,9 +297,9 @@ def _reply_text(reply, default: str = NO_INFO_LINE) -> str:
     ``.strip()`` on that raised AttributeError -> HTTP 500. A string stays a
     string; a list is joined from its text parts (plain strings and
     ``{"type": "text", "text": ...}``), ignoring thinking and every other part.
-    None, an unreadable shape or an empty result becomes ``default`` -- the
-    standard "I don't have information about that." line unless the caller needs
-    something else (the condense step falls back to the original question).
+    None, an unreadable shape or an empty result becomes ``default`` (an empty
+    string unless the caller passes one), so the caller can tell "we could not
+    read the reply" apart from anything the model actually said.
     """
     content = getattr(reply, "content", None)
     if isinstance(content, str):
@@ -313,6 +317,27 @@ def _reply_text(reply, default: str = NO_INFO_LINE) -> str:
     else:
         text = ""
     return text.strip() or default
+
+
+def _part_type(part) -> str:
+    """A label for one content part: its kind only, never what it says."""
+    if isinstance(part, dict):
+        kind = part.get("type")
+        return kind if isinstance(kind, str) else "dict-without-type"
+    return type(part).__name__
+
+
+def _warn_unreadable_reply(llm, reply) -> None:
+    """Log the shape of a reply with no readable text. No question or answer text."""
+    content = getattr(reply, "content", None)
+    metadata = getattr(reply, "response_metadata", None) or {}
+    logger.warning(
+        "Unreadable chat model reply: model=%s finish_reason=%s content_type=%s part_types=%s",
+        getattr(llm, "model", "unknown"),
+        metadata.get("finish_reason"),
+        type(content).__name__,
+        [_part_type(p) for p in content] if isinstance(content, list) else [],
+    )
 
 
 def warm_up() -> None:
@@ -371,8 +396,7 @@ def _answer(question: str, history: list[dict]) -> dict:
         condense_prompt_value = _CONDENSE_PROMPT.invoke(
             {"history": lc_history, "question": question}
         )
-        # If the rewrite comes back empty, search with the original question
-        # rather than embedding the "no information" line.
+        # If the rewrite comes back empty, search with the original question.
         standalone = _reply_text(_invoke_llm(llm, condense_prompt_value), default=question)
         logger.debug("Condensed %r -> %r", question, standalone)
     else:
@@ -389,7 +413,14 @@ def _answer(question: str, history: list[dict]) -> dict:
             "question": question,  # original phrasing, not the condensed form
         }
     )
-    answer = _reply_text(_invoke_llm(llm, answer_prompt_value))
+    reply = _invoke_llm(llm, answer_prompt_value)
+    answer = _reply_text(reply)
+    if not answer:
+        _warn_unreadable_reply(llm, reply)
+        return {"answer": TROUBLE_MESSAGE, "sources": []}
+    if answer == NO_INFO_LINE:
+        # Nothing was answered from the passages, so don't cite them.
+        return {"answer": answer, "sources": []}
 
     sources = [
         {"source": doc.metadata.get("source", "unknown"), "metadata": doc.metadata}

@@ -13,7 +13,7 @@ pytest.importorskip("langchain_google_genai")
 pytest.importorskip("langchain_postgres")
 
 from rag import chain  # noqa: E402
-from rag.chain import NO_INFO_LINE, _reply_text  # noqa: E402
+from rag.chain import NO_INFO_LINE, TROUBLE_MESSAGE, _reply_text  # noqa: E402
 
 
 def reply(content):
@@ -36,10 +36,10 @@ def test_the_standard_line_is_the_one_the_prompt_asks_for():
         (["A nova ", "is a white dwarf flare."], "A nova is a white dwarf flare."),
         ([{"type": "text", "text": "A nova "}, "is ", {"type": "text", "text": "a flare."}],
          "A nova is a flare."),
-        ([], NO_INFO_LINE),
-        (None, NO_INFO_LINE),
-        ("", NO_INFO_LINE),
-        ("   ", NO_INFO_LINE),
+        ([], ""),
+        (None, ""),
+        ("", ""),
+        ("   ", ""),
     ],
     ids=[
         "string", "one-text-part", "thinking-plus-text", "plain-strings", "mixed-parts",
@@ -51,14 +51,14 @@ def test_reply_text_turns_any_content_shape_into_plain_text(content, expected):
 
 
 def test_only_thinking_parts_means_no_answer():
-    assert _reply_text(reply([{"type": "thinking", "thinking": "hmm"}])) == NO_INFO_LINE
+    assert _reply_text(reply([{"type": "thinking", "thinking": "hmm"}])) == ""
 
 
 def test_unreadable_shapes_do_not_raise():
-    assert _reply_text(reply(12345)) == NO_INFO_LINE
-    assert _reply_text(reply([{"type": "text"}, {"type": "text", "text": None}, 7, None])) == NO_INFO_LINE
-    assert _reply_text(SimpleNamespace()) == NO_INFO_LINE            # no .content at all
-    assert _reply_text(None) == NO_INFO_LINE
+    assert _reply_text(reply(12345)) == ""
+    assert _reply_text(reply([{"type": "text"}, {"type": "text", "text": None}, 7, None])) == ""
+    assert _reply_text(SimpleNamespace()) == ""                      # no .content at all
+    assert _reply_text(None) == ""
 
 
 def test_a_caller_can_choose_its_own_fallback():
@@ -129,7 +129,7 @@ def test_an_empty_condense_reply_searches_with_the_original_question(monkeypatch
     assert store.queries == ["what is a kilonova?"]                    # not the "no information" line
 
 
-def test_an_empty_or_none_answer_becomes_the_standard_line(monkeypatch):
+def test_an_empty_or_none_answer_becomes_the_trouble_message(monkeypatch):
     for empty in ([], None, ""):
         _patch(monkeypatch, FakeLLM(reply(empty)), FakeStore())
-        assert chain.ask("What is a nova?")["answer"] == NO_INFO_LINE
+        assert chain.ask("What is a nova?") == {"answer": TROUBLE_MESSAGE, "sources": []}
