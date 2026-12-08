@@ -6,6 +6,8 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as package_version
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -52,12 +54,34 @@ def warn_if_forwarded_headers_trusted() -> bool:
     return risky
 
 
+# Libraries whose version changes what production does. The host's build logs do
+# not show what was installed, so the app says so itself.
+LOGGED_PACKAGES = ("astroquery", "pyvo", "requests", "astropy", "langchain-google-genai")
+
+
+def _installed_version(name: str) -> str:
+    try:
+        return package_version(name) or "unknown"
+    except PackageNotFoundError:
+        return "not installed"
+    except Exception:
+        return "unknown"        # unreadable metadata must not stop startup
+
+
+def log_library_versions() -> None:
+    logger.info(
+        "Library versions: %s",
+        " ".join(f"{name}={_installed_version(name)}" for name in LOGGED_PACKAGES),
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup and shutdown lifecycle."""
     logger.info("Starting Rubin Scout backend...")
 
     warn_if_forwarded_headers_trusted()
+    log_library_versions()
 
     # Start background ingestion scheduler
     if settings.app_env != "test":
