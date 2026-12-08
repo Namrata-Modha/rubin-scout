@@ -2,6 +2,7 @@
 
 import logging
 import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,7 @@ pytest.importorskip("langchain_postgres")
 
 import httpx  # noqa: E402
 from google.api_core import exceptions as gexc  # noqa: E402
+from google.api_core import timeout as gtimeout  # noqa: E402
 from google.api_core.gapic_v1.client_info import ClientInfo  # noqa: E402
 from google.genai import errors as genai_errors  # noqa: E402
 from google.rpc import error_details_pb2  # noqa: E402
@@ -134,6 +136,12 @@ def real_llm_over_a_failing_stub(monkeypatch, error):
     ids=["503", "504", "429", "500"],
 )
 def test_requests_actually_sent_for_one_step(monkeypatch, error, requests_sent):
+    # The client subtracts elapsed time from the timeout once 1 ms has passed;
+    # stop its clock so a slow machine cannot turn 30 into 29.998.
+    frozen = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        gtimeout.TimeToDeadlineTimeout.__init__, "__defaults__", (None, lambda: frozen)
+    )
     sent = real_llm_over_a_failing_stub(monkeypatch, error)
     llm = chain._get_components()["llm"]
 
@@ -141,6 +149,31 @@ def test_requests_actually_sent_for_one_step(monkeypatch, error, requests_sent):
         chain._invoke_llm(llm, "q")
 
     assert len(sent) == requests_sent
+    assert chain.LLM_REQUEST_TIMEOUT_SECONDS == 30
+    assert all(timeout == chain.LLM_REQUEST_TIMEOUT_SECONDS for timeout in sent), sent
+
+
+# --- if the client changes shape under us ----------------------------------------------
+
+def test_a_client_that_cannot_be_patched_still_builds_and_logs_one_error(monkeypatch, caplog):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@localhost/db")
+    monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
+    monkeypatch.setattr(chain, "_components", {})
+    monkeypatch.setattr(chain, "PGVector", lambda **kwargs: FakeStore())
+    monkeypatch.setattr(chain, "GeminiEmbeddings", lambda *a, **k: object())
+    llm = FakeLLM("A nova is a flare.")
+    llm.client = SimpleNamespace()                       # no generate_content
+    monkeypatch.setattr(chain, "ChatGoogleGenerativeAI", lambda **kwargs: llm)
+
+    components = chain._get_components()
+
+    assert components["llm"] is llm
+    errors = [r.getMessage() for r in caplog.records
+              if r.name == "rag.chain" and r.levelno == logging.ERROR]
+    assert errors == [
+        "could not disable the Google client retry; one failing question may send many requests"
+    ]
+    assert chain.ask("What is a nova?")["answer"] == "A nova is a flare."
 
 
 # --- what gets retried ----------------------------------------------------------------

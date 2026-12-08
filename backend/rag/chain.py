@@ -131,7 +131,14 @@ def _disable_transport_retry(llm) -> None:
     ignoring ``timeout``: one question could send over a hundred requests per
     step. The library passes no ``retry`` argument through, so bind it here.
     """
-    llm.client.generate_content = functools.partial(llm.client.generate_content, retry=None)
+    try:
+        llm.client.generate_content = functools.partial(llm.client.generate_content, retry=None)
+    except Exception:
+        # A library change must not take the chat down, but it must be loud.
+        logger.error(
+            "could not disable the Google client retry; "
+            "one failing question may send many requests"
+        )
 
 
 def _get_components() -> dict[str, Any]:
