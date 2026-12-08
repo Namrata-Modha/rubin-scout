@@ -1,0 +1,50 @@
+/**
+ * Source chips under an answer: labelled with the class when the API names one
+ * (in `metadata.class_key`), and each distinct label shown once.
+ */
+
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import AskWidget from '../AskWidget';
+import { askQuestion } from '../../lib/api';
+
+vi.mock('../../lib/api', () => ({ askQuestion: vi.fn() }));
+
+// The shape POST /api/ask returns.
+const guide = { source: 'science-guide.md', metadata: { source: 'science-guide.md' } };
+const arch = { source: 'architecture.md', metadata: { source: 'architecture.md' } };
+const kn = { source: 'cosmos.js', metadata: { source: 'cosmos.js', class_key: 'KN' } };
+const sn = { source: 'cosmos.js', metadata: { source: 'cosmos.js', class_key: 'SNIa' } };
+
+async function chipsFor(sources) {
+  askQuestion.mockResolvedValue({ answer: 'An answer.', sources });
+  render(<AskWidget />);
+  fireEvent.click(screen.getByRole('button', { name: 'Open knowledge assistant' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'what is a kilonova?' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await screen.findByText('An answer.');
+  return screen.queryAllByText(/^(science-guide\.md|architecture\.md|cosmos\.js)/)
+    .map((chip) => chip.textContent);
+}
+
+describe('AskWidget source chips', () => {
+  it('shows three chips for six sources with three distinct labels, first seen first', async () => {
+    expect(await chipsFor([guide, kn, guide, arch, kn, guide])).toEqual([
+      'science-guide.md',
+      'cosmos.js — KN',
+      'architecture.md',
+    ]);
+  });
+
+  it('keeps different classes from the same file apart', async () => {
+    expect(await chipsFor([kn, sn, kn])).toEqual(['cosmos.js — KN', 'cosmos.js — SNIa']);
+  });
+
+  it('copes with a source that has no metadata', async () => {
+    expect(await chipsFor([{ source: 'science-guide.md' }])).toEqual(['science-guide.md']);
+  });
+
+  it('shows no chips when there are no sources', async () => {
+    expect(await chipsFor([])).toEqual([]);
+  });
+});
