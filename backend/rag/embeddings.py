@@ -43,8 +43,8 @@ class GeminiEmbeddings(Embeddings):
         # patient=True is for the offline knowledge-base build: it paces every
         # request under the free tier's ~100/minute and waits out 429s.
         # The default is for the live chat assistant, where a visitor is
-        # waiting in a worker thread: no pacing, at most 3 attempts with a
-        # 1-10 s backoff, and a 429's retry delay is never slept out.
+        # waiting in a worker thread: no pacing, no retry of a 429, and one
+        # retry of any other error.
         self._patient = patient
         self._limiter = limiter if limiter is not None else (RateLimiter() if patient else None)
         self._sleep = sleep

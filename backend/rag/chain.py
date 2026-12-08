@@ -14,23 +14,28 @@ CLI usage (from backend/):
     python -m rag.chain "what is a kilonova?"
 """
 
+import functools
 import logging
 import os
 import re
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any, Optional
 
-from google.api_core.exceptions import ResourceExhausted
+import httpx
+from google.api_core.exceptions import GatewayTimeout, ResourceExhausted, ServiceUnavailable
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_postgres import PGVector
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_fixed
 
+from rag.embeddings import _MODEL as EMBEDDING_MODEL
 from rag.embeddings import GeminiEmbeddings
 from rag.guard import SELF_HARM_MESSAGE, guarded_response
+from rag.pacing import retry_delay_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +124,16 @@ def _to_lc_messages(history: list[dict]) -> list:
 _components: dict[str, Any] = {}
 
 
+def _disable_transport_retry(llm) -> None:
+    """Turn off the Google API client's own retry, which max_retries does not reach.
+
+    The generated client retries every 503 by itself for up to 600 seconds,
+    ignoring ``timeout``: one question could send over a hundred requests per
+    step. The library passes no ``retry`` argument through, so bind it here.
+    """
+    llm.client.generate_content = functools.partial(llm.client.generate_content, retry=None)
+
+
 def _get_components() -> dict[str, Any]:
     if _components:
         return _components
@@ -147,12 +162,12 @@ def _get_components() -> dict[str, Any]:
         model=chat_model,
         google_api_key=os.environ.get("GEMINI_API_KEY"),
         # The library defaults are max_retries=6 (exponential 2-32 s sleeps,
-        # retrying ResourceExhausted too) and no timeout (the API client then waits
-        # up to 600 s). With a visitor waiting that stacked into minutes; see
-        # _invoke_llm. One attempt and a 30 s timeout per request instead.
+        # retrying ResourceExhausted too) and no timeout. All retrying is
+        # _invoke_llm's job; 30 s is the limit for one request.
         max_retries=LLM_MAX_RETRIES,
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
     )
+    _disable_transport_retry(llm)
 
     _components["vectorstore"] = vectorstore
     _components["llm"] = llm
@@ -160,8 +175,10 @@ def _get_components() -> dict[str, Any]:
 
 
 # ── Chat model limits and quota handling ──────────────────────────────────────
-LLM_MAX_RETRIES = 1                 # langchain_google_genai's own retry: one attempt
+LLM_MAX_RETRIES = 0                 # langchain_google_genai's own retry: none
 LLM_REQUEST_TIMEOUT_SECONDS = 30.0
+LLM_MAX_ATTEMPTS = 2                # ours, for transient server errors only
+LLM_RETRY_WAIT_SECONDS = 2.0
 
 QUOTA_MESSAGE = (
     "The assistant has reached its daily limit for questions. Please try again tomorrow."
@@ -202,6 +219,75 @@ def _is_quota_error(exc: BaseException) -> bool:
 
 
 # "ms" must come before "m" in the alternation, or "500ms" reads as 500 minutes.
+def _is_unavailable_error(exc: BaseException) -> bool:
+    """HTTP 503 from the chat or embedding service."""
+    return any(
+        isinstance(err, ServiceUnavailable)
+        or getattr(err, "code", None) == 503
+        or getattr(err, "status_code", None) == 503
+        for err in _causes(exc)
+    )
+
+
+def _is_transient_error(exc: BaseException) -> bool:
+    """Worth one more try: 503, 504 or a timeout. A quota error never is."""
+    if _is_quota_error(exc):
+        return False
+    return _is_unavailable_error(exc) or any(
+        isinstance(err, (GatewayTimeout, TimeoutError, httpx.TimeoutException))
+        or getattr(err, "code", None) == 504
+        or getattr(err, "status_code", None) == 504
+        for err in _causes(exc)
+    )
+
+
+# Quota identifiers only: the character set cannot carry a sentence of user text.
+_QUOTA_IN_TEXT = re.compile(
+    r"""(?:quota_?(?:metric|id)['"]?|\bmetric)\s*[:=]\s*['"]?([A-Za-z0-9_./-]+)""",
+    re.IGNORECASE,
+)
+
+
+def _quota_names(exc: BaseException) -> list[str]:
+    """The quota metric and id the error names, if it names any."""
+    names: list[str] = []
+    for err in _causes(exc):
+        details = getattr(err, "details", None)
+        if isinstance(details, list):       # google.api_core: QuotaFailure messages
+            for detail in details:
+                for violation in getattr(detail, "violations", None) or []:
+                    names += [getattr(violation, "quota_metric", ""),
+                              getattr(violation, "quota_id", "")]
+        names += _QUOTA_IN_TEXT.findall(str(err))   # google-genai keeps them in the text
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def _warn_provider_failure(step: str, model: str, exc: BaseException) -> None:
+    """One line per failed step. Never the exception text, the question or a reply."""
+    code = next(
+        (int(c) for c in (getattr(e, "code", None) for e in _causes(exc)) if isinstance(c, int)),
+        None,
+    )
+    delay = _retry_delay_seconds(exc)
+    if delay is None:
+        delay = retry_delay_seconds(exc)
+    logger.warning(
+        "Gemini request failed: model=%s step=%s error=%s http_code=%s quota=%s retry_delay_s=%s",
+        model, step, type(exc).__name__, code, ",".join(_quota_names(exc)) or None, delay,
+    )
+
+
+@contextmanager
+def _reporting_failures(step: str, model: str):
+    """Log a quota or 503 failure of one step, then let it carry on up."""
+    try:
+        yield
+    except Exception as exc:
+        if _is_quota_error(exc) or _is_unavailable_error(exc):
+            _warn_provider_failure(step, model, exc)
+        raise
+
+
 _DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|h|m|s)")
 _UNIT_SECONDS = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
 
@@ -270,12 +356,13 @@ def _reset_quota_memory() -> None:
         _unavailable_until = 0.0
 
 
-# Retry transient failures, but NEVER a quota error: retrying a 429 only makes the
-# visitor wait (the delay can be hours). reraise=True so callers see the real error.
+# One more try for a transient server error and nothing else. Every extra request
+# counts against a per-minute limit of a handful, and retrying a 429 only makes the
+# visitor wait. reraise=True so callers see the real error.
 @retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=1, max=10),
-    retry=retry_if_exception(lambda exc: not _is_quota_error(exc)),
+    stop=stop_after_attempt(LLM_MAX_ATTEMPTS),
+    wait=wait_fixed(LLM_RETRY_WAIT_SECONDS),
+    retry=retry_if_exception(_is_transient_error),
     reraise=True,
 )
 def _invoke_llm(llm, prompt_value):
@@ -381,6 +468,9 @@ def ask(question: str, history: list[dict] | None = None) -> dict:
         if _is_quota_error(exc):
             _remember_quota_exhaustion(exc)
             return _quota_reply(exc)
+        if _is_unavailable_error(exc):
+            # Overloaded, not out of quota: same "busy" text, nothing remembered.
+            return {"answer": BUSY_MESSAGE, "sources": []}
         raise
 
 
@@ -390,6 +480,7 @@ def _answer(question: str, history: list[dict]) -> dict:
     vectorstore = comps["vectorstore"]
 
     lc_history = _to_lc_messages(history)
+    chat_model = getattr(llm, "model", "unknown")
 
     # Step 1: condense (only when there is prior context)
     if history:
@@ -397,13 +488,16 @@ def _answer(question: str, history: list[dict]) -> dict:
             {"history": lc_history, "question": question}
         )
         # If the rewrite comes back empty, search with the original question.
-        standalone = _reply_text(_invoke_llm(llm, condense_prompt_value), default=question)
+        with _reporting_failures("condense", chat_model):
+            reply = _invoke_llm(llm, condense_prompt_value)
+        standalone = _reply_text(reply, default=question)
         logger.debug("Condensed %r -> %r", question, standalone)
     else:
         standalone = question
 
     # Step 2: retrieve using the standalone question
-    docs = vectorstore.similarity_search(standalone, k=4)
+    with _reporting_failures("embedding", EMBEDDING_MODEL):
+        docs = vectorstore.similarity_search(standalone, k=4)
 
     # Step 3: generate answer with full history for conversational phrasing
     answer_prompt_value = _ANSWER_PROMPT.invoke(
@@ -413,7 +507,8 @@ def _answer(question: str, history: list[dict]) -> dict:
             "question": question,  # original phrasing, not the condensed form
         }
     )
-    reply = _invoke_llm(llm, answer_prompt_value)
+    with _reporting_failures("answer", chat_model):
+        reply = _invoke_llm(llm, answer_prompt_value)
     answer = _reply_text(reply)
     if not answer:
         _warn_unreadable_reply(llm, reply)
