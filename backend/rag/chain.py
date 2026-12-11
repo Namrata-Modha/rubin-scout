@@ -500,7 +500,7 @@ def _answer(question: str, history: list[dict]) -> dict:
         with _reporting_failures("condense", chat_model):
             reply = _invoke_llm(llm, condense_prompt_value)
         standalone = _reply_text(reply, default=question)
-        logger.debug("Condensed %r -> %r", question, standalone)
+        # Never log the question or its rewrite: they are what the visitor typed.
     else:
         standalone = question
 
