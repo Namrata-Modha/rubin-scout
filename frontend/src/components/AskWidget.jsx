@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { Link } from "react-router-dom";
 import { MessageCircle, X, Send, Loader2, ExternalLink } from "lucide-react";
 import { askQuestion } from "../lib/api";
 
@@ -268,8 +269,7 @@ export default function AskWidget() {
           {/* Input row */}
           <form
             onSubmit={handleSubmit}
-            className="shrink-0 flex items-end gap-2 px-3 py-3 border-t border-white/[0.07]"
-            style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
+            className="shrink-0 flex items-end gap-2 px-3 pt-3 pb-2 border-t border-white/[0.07]"
           >
             <textarea
               ref={inputRef}
@@ -315,6 +315,18 @@ export default function AskWidget() {
               <Send className="w-4 h-4" />
             </button>
           </form>
+
+          {/* Privacy notice — what a typed question does */}
+          <p
+            className="shrink-0 px-4 pb-3 text-[10px] leading-snug text-white/35"
+            style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
+          >
+            Questions are sent to Google&apos;s Gemini service, which may use them to improve its
+            products. Please don&apos;t enter personal information.{" "}
+            <Link to="/privacy" className="underline underline-offset-2 hover:text-white/60">
+              Privacy
+            </Link>
+          </p>
         </div>
       )}
 

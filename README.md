@@ -175,6 +175,8 @@ Contributions are welcome — code, documentation, bug reports, and ideas alike.
 
 All participation is governed by our [Code of Conduct](CODE_OF_CONDUCT.md).
 
+**Privacy:** what the site and the chat assistant do with what you type is on the [privacy page](https://rubin-scout.vercel.app/privacy) of the site.
+
 ---
 
 ## Attribution

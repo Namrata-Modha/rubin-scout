@@ -3,12 +3,16 @@
  * (in `metadata.class_key`), and each distinct label shown once.
  */
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi } from 'vitest';
 import AskWidget from '../AskWidget';
 import { askQuestion } from '../../lib/api';
 
 vi.mock('../../lib/api', () => ({ askQuestion: vi.fn() }));
+
+// The widget has a router Link in it, as it does inside <App />.
+const render = (ui) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 
 // The shape POST /api/ask returns.
 const guide = { source: 'science-guide.md', metadata: { source: 'science-guide.md' } };
@@ -46,5 +50,16 @@ describe('AskWidget source chips', () => {
 
   it('shows no chips when there are no sources', async () => {
     expect(await chipsFor([])).toEqual([]);
+  });
+});
+
+describe('AskWidget privacy notice', () => {
+  it('tells the visitor where questions go and links to /privacy', () => {
+    render(<AskWidget />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open knowledge assistant' }));
+
+    expect(screen.getByText(/Questions are sent to Google's Gemini service, which may use them to improve its products\. Please don't enter personal information\./))
+      .toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
   });
 });
