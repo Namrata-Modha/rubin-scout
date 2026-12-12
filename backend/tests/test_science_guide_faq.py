@@ -53,7 +53,9 @@ def test_the_known_limits_are_stated_plainly():
     answers = faq()
     limits = answers["What can't the site do yet?"]
     assert "422" in limits
-    assert "constellation" in limits and "deep space" in limits
+    assert "not real-time" in limits
+    # The constellation label is computed properly now, so it is no longer a "limit".
+    assert "constellation" not in limits.lower() and "deep space" not in limits.lower()
     assert ("not affiliated with the Vera C. Rubin Observatory"
             in answers["Is Rubin Scout affiliated with the Rubin Observatory?"])
 

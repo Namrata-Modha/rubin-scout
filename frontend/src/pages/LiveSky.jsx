@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Filter, RefreshCw, Activity, Star, Clock } f
 import SkyMap from "../components/SkyMap";
 import SourceBadge, { getSourceInfo } from "../components/SourceBadge";
 import { getLiveAlerts, getLiveClassifications } from "../lib/api";
-import { getClassInfo, getConstellation, formatTimeSince } from "../lib/cosmos";
+import { getClassInfo, formatTimeSince } from "../lib/cosmos";
 
 const PER_PAGE = 50;
 
@@ -99,7 +99,6 @@ function LiveStatsBar({ total, classifications, lastIngested, loading }) {
 
 function LiveAlertCard({ alert }) {
   const info = getClassInfo(alert.classification);
-  const constellation = getConstellation(alert.ra, alert.dec);
   const score = alert.classification_score;
 
   return (
@@ -130,10 +129,12 @@ function LiveAlertCard({ alert }) {
             {alert.ra?.toFixed(4)}° / {alert.dec?.toFixed(4)}°
           </p>
         </div>
-        <div>
-          <p className="text-[10px] text-white/25 uppercase tracking-wider mb-0.5">Direction</p>
-          <p className="text-xs text-white/50">{constellation}</p>
-        </div>
+        {alert.constellation && (
+          <div>
+            <p className="text-[10px] text-white/25 uppercase tracking-wider mb-0.5">Direction</p>
+            <p className="text-xs text-white/50">{alert.constellation}</p>
+          </div>
+        )}
       </div>
 
       {/* Confidence bar */}

@@ -219,58 +219,6 @@ export function getClassInfo(classification) {
 }
 
 /**
- * Convert RA/Dec to approximate constellation.
- * This is a simplified lookup — uses rough boundaries, not IAU official boundaries.
- * Good enough for "it's in the direction of Orion" level context.
- */
-const CONSTELLATIONS = [
-  { name: "Orion", ra: [75, 95], dec: [-10, 15] },
-  { name: "Sagittarius", ra: [260, 290], dec: [-35, -15] },
-  { name: "Cassiopeia", ra: [345, 40], dec: [50, 65] },
-  { name: "Ursa Major", ra: [150, 210], dec: [40, 65] },
-  { name: "Leo", ra: [150, 180], dec: [-5, 30] },
-  { name: "Virgo", ra: [180, 210], dec: [-20, 15] },
-  { name: "Scorpius", ra: [240, 265], dec: [-45, -20] },
-  { name: "Cygnus", ra: [290, 325], dec: [27, 55] },
-  { name: "Taurus", ra: [50, 85], dec: [10, 30] },
-  { name: "Gemini", ra: [90, 120], dec: [15, 35] },
-  { name: "Aquarius", ra: [315, 355], dec: [-20, 5] },
-  { name: "Pisces", ra: [345, 30], dec: [-5, 25] },
-  { name: "Andromeda", ra: [350, 25], dec: [25, 50] },
-  { name: "Perseus", ra: [40, 65], dec: [30, 55] },
-  { name: "Pegasus", ra: [320, 355], dec: [10, 35] },
-  { name: "Draco", ra: [180, 280], dec: [55, 75] },
-  { name: "Centaurus", ra: [180, 220], dec: [-60, -30] },
-  { name: "Lyra", ra: [275, 295], dec: [25, 45] },
-  { name: "Aquila", ra: [285, 310], dec: [-10, 15] },
-  { name: "Cepheus", ra: [310, 350], dec: [55, 80] },
-  { name: "Bootes", ra: [210, 240], dec: [15, 50] },
-  { name: "Hercules", ra: [240, 275], dec: [15, 50] },
-  { name: "Canis Major", ra: [95, 115], dec: [-30, -15] },
-  { name: "Puppis", ra: [110, 130], dec: [-40, -15] },
-];
-
-function raInRange(ra, range) {
-  if (range[0] > range[1]) {
-    // Wraps around 0 (e.g., Cassiopeia: 345-40)
-    return ra >= range[0] || ra <= range[1];
-  }
-  return ra >= range[0] && ra <= range[1];
-}
-
-export function getConstellation(ra, dec) {
-  for (const c of CONSTELLATIONS) {
-    if (raInRange(ra, c.ra) && dec >= c.dec[0] && dec <= c.dec[1]) {
-      return c.name;
-    }
-  }
-  // Fallback: general direction
-  if (dec > 45) return "the northern sky";
-  if (dec < -45) return "the southern sky";
-  return "deep space";
-}
-
-/**
  * Format a date into a human-friendly relative string.
  */
 export function formatTimeSince(isoString) {
@@ -332,24 +280,28 @@ export function formatDate(isoStr) {
 
 /**
  * Generate a one-line human summary for an alert.
+ *
+ * The constellation is the server's (`alert.constellation`, worked out from RA/Dec
+ * with the official IAU boundaries). When it is null or missing the sentence just
+ * leaves the place out.
  */
 export function getAlertSummary(alert) {
   const info = getClassInfo(alert.classification);
-  const constellation = getConstellation(alert.ra, alert.dec);
+  const where = alert.constellation ? ` in ${alert.constellation}` : "";
   const firstSeen = formatFirstSeen(alert.first_detection);
   const source = alert.broker_source === "tns" ? "Reported to IAU" : "Detected";
 
   if (!alert.classification) {
-    return `${info.emoji} New transient discovered in ${constellation}${firstSeen ? ` on ${firstSeen}` : ""}. Awaiting spectroscopic classification.`;
+    return `${info.emoji} New transient discovered${where}${firstSeen ? ` on ${firstSeen}` : ""}. Awaiting spectroscopic classification.`;
   }
   if (alert.classification?.startsWith("SN")) {
-    return `${info.emoji} ${info.short} spotted in ${constellation}${firstSeen ? `, first detected ${firstSeen}` : ""}. ${source} with ${alert.n_detections} observation${alert.n_detections !== 1 ? "s" : ""}.`;
+    return `${info.emoji} ${info.short} spotted${where}${firstSeen ? `, first detected ${firstSeen}` : ""}. ${source} with ${alert.n_detections} observation${alert.n_detections !== 1 ? "s" : ""}.`;
   }
   if (alert.classification === "TDE") {
-    return `${info.emoji} A star being torn apart by a black hole in ${constellation}. ${source} with ${alert.n_detections} observation${alert.n_detections !== 1 ? "s" : ""}.`;
+    return `${info.emoji} A star being torn apart by a black hole${where}. ${source} with ${alert.n_detections} observation${alert.n_detections !== 1 ? "s" : ""}.`;
   }
   if (alert.classification === "AGN" || alert.classification === "Blazar") {
-    return `${info.emoji} A supermassive black hole actively feeding in ${constellation}. Monitored ${alert.n_detections} times since ${firstSeen || "discovery"}.`;
+    return `${info.emoji} A supermassive black hole actively feeding${where}. Monitored ${alert.n_detections} times since ${firstSeen || "discovery"}.`;
   }
-  return `${info.emoji} ${info.short} detected in ${constellation}. ${alert.n_detections} observation${alert.n_detections !== 1 ? "s" : ""}.`;
+  return `${info.emoji} ${info.short} detected${where}. ${alert.n_detections} observation${alert.n_detections !== 1 ? "s" : ""}.`;
 }

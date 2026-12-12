@@ -20,6 +20,7 @@ from app.enrichment.gw_crossmatch import (
     LocalizationUnavailableError,
 )
 from app.security import limiter, require_admin_key
+from app.utils.constellations import add_constellation
 from app.validation import validate_superevent_id
 
 router = APIRouter(prefix="/api/gw", tags=["gravitational-waves"])
@@ -127,7 +128,7 @@ async def run_cross_match(
         "search_radius_deg": search_radius_deg,
         "time_window_days": time_window_days,
         "n_candidates": len(candidates),
-        "candidates": candidates,
+        "candidates": add_constellation(candidates),
     }
 
 
@@ -159,7 +160,7 @@ async def get_candidates(request: Request, superevent_id: str, db: AsyncSession 
         # false. A gw_events.last_crossmatch_at column would disambiguate.
         "cross_match_run": len(candidates) > 0,
         "n_candidates": len(candidates),
-        "candidates": candidates,
+        "candidates": add_constellation(candidates),
     }
 
 

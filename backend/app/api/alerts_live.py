@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.models import AlertLive
 from app.security import limiter
+from app.utils.constellations import add_constellation, constellation_of
 
 router = APIRouter(prefix="/api/alerts", tags=["live-alerts"])
 detail_router = APIRouter(prefix="/api/live-alerts", tags=["live-alerts"])
@@ -63,7 +64,7 @@ async def get_live_alerts(
     result = await db.execute(stmt)
     rows = result.scalars().all()
 
-    alerts = [
+    alerts = add_constellation([
         {
             "id": row.id,
             "external_id": row.external_id,
@@ -78,7 +79,7 @@ async def get_live_alerts(
             "oid": row.oid,
         }
         for row in rows
-    ]
+    ])
 
     return {"alerts": alerts, "total": total, "limit": limit, "offset": offset}
 
@@ -420,11 +421,21 @@ async def get_live_alert_detail(
 
     payload_fields = _extract_payload_fields(row.raw_payload or {}, row.alert_type)
 
+    # The same position the list uses (the row's), so both pages name the same
+    # constellation; the alert's own payload position only fills a gap. Fink's own
+    # ``context.constellation`` stays in the response but is not what the site shows.
+    coords = payload_fields.get("coords") or {}
+    constellation = constellation_of(
+        row.ra if row.ra is not None else coords.get("ra"),
+        row.dec if row.dec is not None else coords.get("dec"),
+    )
+
     return {
         "id": row.id,
         "external_id": row.external_id,
         "ra": row.ra,
         "dec": row.dec,
+        "constellation": constellation,
         "alert_type": row.alert_type,
         "classification": row.classification,
         "classification_score": row.classification_score,

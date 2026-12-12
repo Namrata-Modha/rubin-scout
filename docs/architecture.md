@@ -154,9 +154,10 @@ For poorly localized events (no centroid available), falls back to time-window-o
 The frontend's `cosmos.js` module transforms raw astronomy data into accessible language:
 
 - Classification codes mapped to names, emoji, one-line summaries, and full descriptions
-- RA/Dec coordinates mapped to a rough constellation guide that often shows "deep space" or a general direction
 - Timestamps formatted as relative time ("3 days ago") and human dates
 - Each alert gets a generated summary sentence combining type, location, and observation history
+
+The constellation is not computed in the browser. It is worked out on the server from the object's RA and Dec using the 88 official IAU constellation boundaries (via astropy), and a position extremely close to a border can fall in the neighbouring constellation.
 
 This is the design philosophy that differentiates Rubin Scout from technical broker interfaces.
 
