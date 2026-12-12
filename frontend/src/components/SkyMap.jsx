@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState, useMemo } from "react";
 import * as THREE from "three";
-import { getClassInfo, getConstellation } from "../lib/cosmos";
+import { getClassInfo } from "../lib/cosmos";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -419,8 +419,8 @@ export default function SkyMap({ alerts, onSelectAlert, page = 1, totalPages = 1
               </span>
             </div>
             <p className="text-[10px] text-white/35 leading-relaxed">
-              {getClassInfo(hovered.classification).short} in{" "}
-              {getConstellation(hovered.ra, hovered.dec)}
+              {getClassInfo(hovered.classification).short}
+              {hovered.constellation ? ` in ${hovered.constellation}` : ""}
             </p>
             <p className="text-[10px] text-white/20 mt-1 font-mono">
               {hovered.n_detections} observations · {hovered.oid}

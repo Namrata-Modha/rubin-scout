@@ -35,6 +35,7 @@ from app.database import get_db  # noqa: E402
 from app.enrichment.crossmatch import EnrichmentService  # noqa: E402
 from app.models.models import ClassificationProbability, Detection, GWEvent, Object  # noqa: E402
 from app.security import limiter  # noqa: E402
+from app.utils.constellations import add_constellation  # noqa: E402
 from app.utils.observatories import OBSERVATORY_PRESETS  # noqa: E402
 from app.validation import validate_classification, validate_oid  # noqa: E402
 
@@ -89,7 +90,7 @@ async def get_recent_alerts(
         "total": total,
         "limit": limit,
         "offset": offset,
-        "alerts": [obj.to_dict() for obj in objects],
+        "alerts": add_constellation([obj.to_dict() for obj in objects]),
     }
 
 
@@ -240,7 +241,7 @@ async def get_alert_detail(request: Request, oid: str, db: AsyncSession = Depend
     probabilities = prob_result.scalars().all()
 
     return {
-        "object": obj.to_dict(),
+        "object": add_constellation([obj.to_dict()])[0],
         "light_curve": [det.to_dict() for det in detections],
         "probabilities": [
             {
@@ -288,7 +289,7 @@ async def cone_search(
     return {
         "count": len(rows),
         "center": {"ra": ra, "dec": dec, "radius_arcsec": radius},
-        "results": [
+        "results": add_constellation([
             {
                 "oid": row.oid,
                 "ra": row.ra,
@@ -300,7 +301,7 @@ async def cone_search(
                 "cross_match": row.cross_match_name,
             }
             for row in rows
-        ],
+        ]),
     }
 
 
@@ -676,7 +677,7 @@ async def ilmt_followup(
             "mjd": mjd,
             "radius_arcsec": radius_arcsec,
         },
-        "ztf_history": ztf_history,
+        "ztf_history": add_constellation(ztf_history),
         "simbad": simbad,
         "gw_coincidence": gw_coincidence,
         "visibility_devasthal": visibility_devasthal,

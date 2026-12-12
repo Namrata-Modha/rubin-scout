@@ -8,7 +8,6 @@ import CosmicAnimation from "../components/CosmicAnimation";
 import { getAlertDetail } from "../lib/api";
 import {
   getClassInfo,
-  getConstellation,
   formatTimeSince,
   formatFirstSeen,
 } from "../lib/cosmos";
@@ -67,7 +66,6 @@ export default function AlertDetail() {
 
   const obj = data.object;
   const info = getClassInfo(obj.classification);
-  const constellation = getConstellation(obj.ra, obj.dec);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -155,11 +153,13 @@ export default function AlertDetail() {
       
       {/* Quick facts */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <FactCard
-          label="Location"
-          value={constellation}
-          detail={`RA ${obj.ra?.toFixed(2)}° Dec ${obj.dec?.toFixed(2)}°`}
-        />
+        {obj.constellation && (
+          <FactCard
+            label="Location"
+            value={obj.constellation}
+            detail={`RA ${obj.ra?.toFixed(2)}° Dec ${obj.dec?.toFixed(2)}°`}
+          />
+        )}
         <FactCard
           label="Observations"
           value={`${obj.n_detections} times`}

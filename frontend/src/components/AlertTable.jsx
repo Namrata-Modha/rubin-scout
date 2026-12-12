@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { ExternalLink, Eye } from "lucide-react";
-import { getClassInfo, getConstellation, formatTimeSince, getAlertSummary } from "../lib/cosmos";
+import { getClassInfo, formatTimeSince, getAlertSummary } from "../lib/cosmos";
 
 // Helper function to generate Legacy Survey cutout URLs
 const getCutoutUrl = (ra, dec, size = 64) => {
@@ -40,7 +40,6 @@ export default function AlertTable({ alerts, loading }) {
 
 function AlertCard({ alert }) {
   const info = getClassInfo(alert.classification);
-  const constellation = getConstellation(alert.ra, alert.dec);
   const summary = getAlertSummary(alert);
 
   return (
@@ -93,8 +92,12 @@ function AlertCard({ alert }) {
           {/* Footer: location + links */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3 text-[10px] text-white/25">
-              <span>📍 {constellation}</span>
-              <span>·</span>
+              {alert.constellation && (
+                <>
+                  <span>📍 {alert.constellation}</span>
+                  <span>·</span>
+                </>
+              )}
               <span>{alert.n_detections} observation{alert.n_detections !== 1 ? "s" : ""}</span>
               {alert.cross_match_name && (
                 <>

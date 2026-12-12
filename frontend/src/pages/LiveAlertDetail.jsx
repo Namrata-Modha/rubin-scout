@@ -4,7 +4,7 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import CosmicAnimation from "../components/CosmicAnimation";
 import SourceBadge, { getSourceInfo } from "../components/SourceBadge";
 import { getLiveAlertDetail } from "../lib/api";
-import { getClassInfo, getConstellation, formatTimeSince } from "../lib/cosmos";
+import { getClassInfo, formatTimeSince } from "../lib/cosmos";
 
 // ── Classification mapping: Fink label → CosmicAnimation key ─────────────────
 const FINK_TO_ANIM = {
@@ -105,7 +105,6 @@ function ZtfDetail({ data }) {
   const ctx = data.context ?? {};
   const xm = data.crossmatch ?? {};
   const host = data.host ?? {};
-  const constellation = getConstellation(coords.ra ?? data.ra, coords.dec ?? data.dec);
 
   // Classify real/bogus scores into plain words
   const rbLabel = (rb) => {
@@ -119,11 +118,13 @@ function ZtfDetail({ data }) {
     <>
     {/* Quick facts */}
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <FactCard
-        label="Direction"
-        value={ctx.constellation || constellation}
-        detail={`RA ${(coords.ra ?? data.ra)?.toFixed(4)}°`}
-      />
+      {data.constellation && (
+        <FactCard
+          label="Direction"
+          value={data.constellation}
+          detail={`RA ${(coords.ra ?? data.ra)?.toFixed(4)}°`}
+        />
+      )}
       <FactCard
         label="Declination"
         value={`${(coords.dec ?? data.dec)?.toFixed(4)}°`}
@@ -321,7 +322,6 @@ function LsstDetail({ data }) {
   const quality = data.quality;
   const scores = data.classifier_scores ?? [];
   const xm = data.crossmatch ?? [];
-  const constellation = getConstellation(coords.ra ?? data.ra, coords.dec ?? data.dec);
 
   const fluxCard = (
     <FactCard
@@ -344,11 +344,13 @@ function LsstDetail({ data }) {
     <>
       {/* Quick facts */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <FactCard
-          label="Direction"
-          value={constellation}
-          detail={`RA ${(coords.ra ?? data.ra)?.toFixed(4)}°`}
-        />
+        {data.constellation && (
+          <FactCard
+            label="Direction"
+            value={data.constellation}
+            detail={`RA ${(coords.ra ?? data.ra)?.toFixed(4)}°`}
+          />
+        )}
         <FactCard
           label="Declination"
           value={`${(coords.dec ?? data.dec)?.toFixed(4)}°`}
