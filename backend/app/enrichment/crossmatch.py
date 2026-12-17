@@ -66,6 +66,12 @@ SIMBAD_FAILED_MAX_ENTRIES = 5000
 # failed one, also in memory only, capped, oldest dropped first.
 SIMBAD_NO_MATCH_SKIP_SECONDS = 24 * 3600.0
 SIMBAD_NO_MATCH_MAX_ENTRIES = 5000
+# An object for which a host returned unreadable rows, and which did not end up
+# matched, is left out of the scheduler's batch for this long. Otherwise such
+# objects become adjacent once their neighbours are skipped and trip the
+# consecutive-failure stop. In memory only, capped, oldest dropped first.
+SIMBAD_UNREADABLE_SKIP_SECONDS = 6 * 3600.0
+SIMBAD_UNREADABLE_MAX_ENTRIES = 5000
 
 # Real socket timeouts, injected into the requests session each SIMBAD client
 # uses (see _TimeoutAdapter). Without them a dead host blocks ~135 s, and --
@@ -240,6 +246,8 @@ class EnrichmentService:
         self._failed: OrderedDict[str, float] = OrderedDict()
         # oid -> clock time of the "no match" answer, oldest first.
         self._no_match: OrderedDict[str, float] = OrderedDict()
+        # oid -> clock time of the unreadable answer, oldest first.
+        self._unreadable: OrderedDict[str, float] = OrderedDict()
         # Whether the last enrich_object call that got an answer got an empty one.
         self._last_answer_empty = False
         self._paused_until: Optional[float] = None
@@ -279,6 +287,14 @@ class EnrichmentService:
 
     def _record_no_match(self, oid: str) -> None:
         self._record(self._no_match, oid, SIMBAD_NO_MATCH_MAX_ENTRIES)
+
+    def recently_unreadable_oids(self) -> set[str]:
+        """Objects SIMBAD recently returned unreadable rows for, to leave out of
+        the next batch. Drops expired entries."""
+        return self._unexpired_oids(self._unreadable, SIMBAD_UNREADABLE_SKIP_SECONDS)
+
+    def _record_unreadable(self, oid: str) -> None:
+        self._record(self._unreadable, oid, SIMBAD_UNREADABLE_MAX_ENTRIES)
 
     def simbad_paused(self) -> bool:
         """True while the SIMBAD step is paused after a consecutive-failure stop."""
@@ -537,6 +553,11 @@ class EnrichmentService:
 
                 object_failures = self._lookup_failures[failures_before:]
                 rows_unreadable = any(f.answered for f in object_failures)
+                matched = answered and not self._last_answer_empty
+                if matched:
+                    self._unreadable.pop(oid, None)
+                elif rows_unreadable:
+                    self._record_unreadable(oid)
                 if answered:
                     enriched += 1
                     timeouts = 0

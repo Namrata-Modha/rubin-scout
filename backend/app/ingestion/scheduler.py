@@ -147,7 +147,8 @@ async def run_ingestion_cycle():
                 # rows afterwards would leave the queue stuck behind them.
                 recently_failed = enrichment_service.recently_failed_oids()
                 recent_no_match = enrichment_service.recent_no_match_oids()
-                skipped = recently_failed | recent_no_match
+                recently_unreadable = enrichment_service.recently_unreadable_oids()
+                skipped = recently_failed | recent_no_match | recently_unreadable
                 if skipped:
                     query = query.where(Object.oid.not_in(skipped))
                 result = await session.execute(
@@ -162,7 +163,8 @@ async def run_ingestion_cycle():
                     logger.info(
                         f"✓ No unenriched objects to try "
                         f"({len(recently_failed)} skipped as recently failed, "
-                        f"{len(recent_no_match)} skipped as recent no match)"
+                        f"{len(recent_no_match)} skipped as recent no match, "
+                        f"{len(recently_unreadable)} skipped as unreadable)"
                     )
                 else:
                     logger.info("✓ No unenriched objects found")

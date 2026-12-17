@@ -223,6 +223,82 @@ def test_the_two_records_are_separate(clock):
     assert service.recent_no_match_oids() == {"empty"}
 
 
+# --- the unreadable record --------------------------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "behaviour, recorded",
+    [
+        ({CDS: UNREADABLE, HARVARD: None}, True),
+        ({CDS: UNREADABLE, HARVARD: DOWN}, True),
+        ({CDS: UNREADABLE, HARVARD: UNREADABLE}, True),
+        ({CDS: DOWN, HARVARD: UNREADABLE}, True),
+        ({CDS: UNREADABLE, HARVARD: MATCH}, False),
+        ({CDS: MATCH, HARVARD: MATCH}, False),
+        ({CDS: DOWN, HARVARD: MATCH}, False),
+        ({CDS: None, HARVARD: None}, False),
+        ({CDS: DOWN, HARVARD: None}, False),
+        ({CDS: DOWN, HARVARD: DOWN}, False),
+    ],
+    ids=[
+        "unreadable-then-empty", "unreadable-then-down", "unreadable-both",
+        "down-then-unreadable", "unreadable-then-match", "match", "mirror-match",
+        "empty", "down-then-empty", "failed-both",
+    ],
+)
+async def test_what_is_recorded_as_unreadable(svc, behaviour, recorded):
+    svc.fake.behaviour = behaviour
+    await _run(svc, _objs(1))
+    assert svc.recently_unreadable_oids() == ({"SN0"} if recorded else set())
+
+
+@pytest.mark.asyncio
+async def test_a_match_clears_the_unreadable_entry(svc):
+    svc.fake.set_all(UNREADABLE)
+    await _run(svc, _objs(2))
+    assert svc.recently_unreadable_oids() == {"SN0", "SN1"}
+    svc.fake.set_all(MATCH)
+    await _run(svc, _objs(1))
+    assert svc.recently_unreadable_oids() == {"SN1"}
+
+
+@pytest.mark.asyncio
+async def test_enrich_batch_itself_does_not_skip_unreadable_objects(svc):
+    svc._record_unreadable("SN0")
+    svc.fake.set_all(None)
+    assert await _run(svc, _objs(1)) == 1
+    assert svc.fake.calls == [CDS]
+
+
+@pytest.mark.asyncio
+async def test_three_adjacent_unreadable_objects_still_trip_the_stop(svc):
+    svc.fake.set_all(UNREADABLE)
+    await _run(svc, _objs(5))
+    assert svc.simbad_paused()
+    assert svc.recently_unreadable_oids() == {"SN0", "SN1", "SN2"}
+    assert svc.recently_failed_oids() == set()
+
+
+def test_an_unreadable_entry_lasts_6_hours(clock):
+    service = EnrichmentService(clock=clock)
+    assert xm.SIMBAD_UNREADABLE_SKIP_SECONDS == 6 * HOUR
+    service._record_unreadable("SN0")
+    clock.now += 6 * HOUR - 1
+    assert service.recently_unreadable_oids() == {"SN0"}
+    clock.now += 1
+    assert service.recently_unreadable_oids() == set()
+
+
+def test_the_unreadable_record_never_exceeds_5000_and_drops_the_oldest_first(clock):
+    service = EnrichmentService(clock=clock)
+    assert xm.SIMBAD_UNREADABLE_MAX_ENTRIES == 5000
+    for i in range(5300):
+        clock.now += 1
+        service._record_unreadable(f"o{i}")
+        assert len(service._unreadable) <= 5000
+    assert service.recently_unreadable_oids() == {f"o{i}" for i in range(300, 5300)}
+
+
 # --- the scheduler query ----------------------------------------------------
 
 @pytest.fixture
@@ -249,7 +325,7 @@ def _literal(statement):
 
 
 @pytest.mark.asyncio
-async def test_the_query_is_unchanged_when_both_sets_are_empty(cycle):
+async def test_the_query_is_unchanged_when_all_sets_are_empty(cycle):
     _service, session = cycle
     await sched.run_ingestion_cycle()
     expected = (
@@ -263,55 +339,64 @@ async def test_the_query_is_unchanged_when_both_sets_are_empty(cycle):
 
 
 @pytest.mark.asyncio
-async def test_the_query_excludes_the_union_of_both_sets_before_the_limit(cycle):
+async def test_the_query_excludes_the_union_of_all_sets_before_the_limit(cycle):
     service, session = cycle
     service._record_failure("SN_failed")
     service._record_failure("SN_both")
     service._record_no_match("SN_both")
     service._record_no_match("SN_empty")
+    service._record_unreadable("SN_both")
+    service._record_unreadable("SN_unreadable")
     await sched.run_ingestion_cycle()
 
     statement = session.execute.await_args.args[0]
     params = statement.compile(dialect=postgresql.dialect()).params
     lists = [v for v in params.values() if isinstance(v, (list, set, tuple))]
-    assert [sorted(v) for v in lists] == [["SN_both", "SN_empty", "SN_failed"]]
+    assert [sorted(v) for v in lists] == [["SN_both", "SN_empty", "SN_failed", "SN_unreadable"]]
     sql = _literal(statement)
     assert sql.count("NOT IN") == 1
     assert sql.index("NOT IN") < sql.index("LIMIT 50")
 
 
 @pytest.mark.asyncio
-async def test_two_full_records_stay_well_under_the_bind_parameter_limit(cycle):
+async def test_three_full_records_stay_well_under_the_bind_parameter_limit(cycle):
     service, session = cycle
     for i in range(5000):
         service._record_failure(f"failed{i}")
         service._record_no_match(f"empty{i}")
+        service._record_unreadable(f"unreadable{i}")
     await sched.run_ingestion_cycle()
 
     compiled = session.execute.await_args.args[0].compile(
         dialect=postgresql.asyncpg.dialect(), compile_kwargs={"render_postcompile": True}
     )
-    assert 10_000 <= len(compiled.positiontup) < 10_100
-    assert len(compiled.positiontup) < 32_000 / 3
+    assert 15_000 <= len(compiled.positiontup) < 15_100
+    assert len(compiled.positiontup) < 32_000 / 2
 
 
 # --- logging ----------------------------------------------------------------
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failed, empty", [(2, 3), (2, 0), (0, 3)])
-async def test_the_nothing_to_try_line_counts_each_reason(cycle, caplog, failed, empty):
+@pytest.mark.parametrize(
+    "failed, empty, unreadable", [(2, 3, 4), (2, 0, 0), (0, 3, 0), (0, 0, 4)]
+)
+async def test_the_nothing_to_try_line_counts_each_reason(
+    cycle, caplog, failed, empty, unreadable
+):
     service, _session = cycle
     for i in range(failed):
         service._record_failure(f"failed{i}")
     for i in range(empty):
         service._record_no_match(f"empty{i}")
+    for i in range(unreadable):
+        service._record_unreadable(f"unreadable{i}")
     with caplog.at_level(logging.INFO, logger=sched.__name__):
         await sched.run_ingestion_cycle()
     lines = [r for r in caplog.records if "No unenriched objects" in r.message]
     assert [(r.levelno, r.message) for r in lines] == [(
         logging.INFO,
         f"✓ No unenriched objects to try ({failed} skipped as recently failed, "
-        f"{empty} skipped as recent no match)",
+        f"{empty} skipped as recent no match, {unreadable} skipped as unreadable)",
     )]
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
@@ -321,6 +406,7 @@ async def test_the_warning_counts_only_recently_failed_objects(svc, caplog):
     svc._record_failure("old_failed")
     for i in range(7):
         svc._record_no_match(f"old_empty{i}")
+        svc._record_unreadable(f"old_unreadable{i}")
     svc.fake.set_all(xm.SimbadUnavailable(str(requests.ReadTimeout("slow"))))
     with caplog.at_level(logging.WARNING):
         await _run(svc, _objs(10))
@@ -328,6 +414,7 @@ async def test_the_warning_counts_only_recently_failed_objects(svc, caplog):
     assert len(warnings) == 1
     assert "1 objects skipped as recently failed" in warnings[0].message
     assert "no match" not in warnings[0].message
+    assert "unreadable" not in warnings[0].message
 
 
 # --- end to end over several cycles -----------------------------------------
@@ -372,3 +459,59 @@ async def test_never_matching_objects_are_walked_through_and_revisited_after_24_
     assert await visited_at(3 * quarter) == []
     assert await visited_at(DAY - 1) == []
     assert await visited_at(DAY) == list(range(0, 50))
+
+
+@pytest.mark.asyncio
+async def test_scattered_unreadable_objects_do_not_stall_the_step(cycle, clock, monkeypatch):
+    service, session = cycle
+    monkeypatch.setattr(xm, "SIMBAD_RATE_LIMIT_SECONDS", 0)
+    service._simbad_hosts = lambda: [CDS, HARVARD]
+    unreadable = {0, 10, 20}
+    asked = []
+
+    def query(host, ra, dec, radius):
+        # One entry per object: a retry on the mirror is the same visit.
+        if int(ra) not in asked:
+            asked.append(int(ra))
+        if int(ra) in unreadable:
+            raise UNREADABLE
+        return None
+
+    service._query_simbad_host = query
+    newest_first = _objs(500)
+
+    async def execute(statement):
+        params = statement.compile(dialect=postgresql.dialect()).params
+        excluded = next((set(v) for v in params.values() if isinstance(v, (list, set))), set())
+        rows = [o for o in newest_first if o.oid not in excluded][:statement._limit]
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = rows
+        return result
+
+    session.execute.side_effect = execute
+
+    async def visited_at(seconds):
+        clock.now = 1000.0 + seconds
+        asked.clear()
+        await sched.run_ingestion_cycle()
+        return list(asked)
+
+    quarter = 15 * 60
+    for n in range(5):
+        assert await visited_at(n * quarter) == list(range(50 * n, 50 * n + 50))
+        assert not service.simbad_paused()
+        assert service.recently_unreadable_oids() == {"SN0", "SN10", "SN20"}
+
+    # Still left out one second before the 6 hours are up.
+    assert await visited_at(6 * HOUR - 1) == list(range(250, 300))
+    assert not service.simbad_paused()
+
+    # They expire together and, with their neighbours still skipped, are now
+    # adjacent at the front: all three are asked again and trip the stop once.
+    assert await visited_at(6 * HOUR) == [0, 10, 20]
+    assert service.simbad_paused()
+    assert service.recently_unreadable_oids() == {"SN0", "SN10", "SN20"}
+
+    # After the pause they are skipped again and the walk continues.
+    assert await visited_at(7 * HOUR) == list(range(300, 350))
+    assert not service.simbad_paused()
