@@ -134,21 +134,35 @@ async def run_ingestion_cycle():
             # would only ever surface chance coincidences dressed up as
             # associations. See EnrichmentService.enrich_batch for the matching
             # defensive guard.
-            logger.info("Cross-matching with SIMBAD...")
-            result = await session.execute(
-                select(Object)
-                .where(Object.cross_match_catalog.is_(None))
-                .where(Object.classification.is_distinct_from("FRB"))
-                .order_by(Object.created_at.desc())
-                .limit(50)
-            )
-            unenriched = result.scalars().all()
-
-            if unenriched:
-                enriched = await enrichment_service.enrich_batch(session, unenriched)
-                logger.info(f"✓ Enriched {enriched} objects with SIMBAD data")
+            if enrichment_service.simbad_paused():
+                logger.debug("SIMBAD step is paused; skipping")
             else:
-                logger.info("✓ No unenriched objects found")
+                logger.info("Cross-matching with SIMBAD...")
+                query = (
+                    select(Object)
+                    .where(Object.cross_match_catalog.is_(None))
+                    .where(Object.classification.is_distinct_from("FRB"))
+                )
+                # Excluded in the query, ahead of the LIMIT: filtering the 50
+                # rows afterwards would leave the queue stuck behind them.
+                recently_failed = enrichment_service.recently_failed_oids()
+                if recently_failed:
+                    query = query.where(Object.oid.not_in(recently_failed))
+                result = await session.execute(
+                    query.order_by(Object.created_at.desc()).limit(50)
+                )
+                unenriched = result.scalars().all()
+
+                if unenriched:
+                    enriched = await enrichment_service.enrich_batch(session, unenriched)
+                    logger.info(f"✓ Enriched {enriched} objects with SIMBAD data")
+                elif recently_failed:
+                    logger.info(
+                        f"✓ No unenriched objects to try "
+                        f"({len(recently_failed)} skipped as recently failed)"
+                    )
+                else:
+                    logger.info("✓ No unenriched objects found")
 
         except Exception as e:
             logger.error(f"✗ Ingestion cycle failed: {e}", exc_info=True)
