@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Filter, RefreshCw, Activity, Star, Clock } from "lucide-react";
+import { ChevronLeft, ChevronRight, Filter, RefreshCw, Activity, Star } from "lucide-react";
 import SkyMap from "../components/SkyMap";
 import SourceBadge, { getSourceInfo } from "../components/SourceBadge";
-import { getLiveAlerts, getLiveClassifications } from "../lib/api";
-import { getClassInfo, formatTimeSince } from "../lib/cosmos";
+import { getLiveAlerts, getLiveClassifications, getLiveStatus } from "../lib/api";
+import { getClassInfo, formatTimeSince, formatAge, formatUtcTimestamp } from "../lib/cosmos";
 
 const PER_PAGE = 50;
 
@@ -41,15 +41,100 @@ function emptyStateCopy(selectedSurvey) {
   };
 }
 
+// ── Source status ─────────────────────────────────────────────────────────────
+
+// alert_sources names (what /api/alerts/live/status returns) -> the alert_type
+// keys getSourceInfo knows. Rubin first: it is the one that goes quiet.
+const STATUS_SOURCES = [
+  { source: "fink_lsst", alertType: "lsst_fink" },
+  { source: "fink_ztf", alertType: "ztf_fink" },
+];
+
+const RUBIN_QUIET_HOURS = 12;
+// A feed checked longer ago than this is not reassuring: a quiet stream and a
+// stopped ingestion would look the same.
+const RUBIN_CHECK_STALE_MINUTES = 60;
+const RUBIN_STATUS_URL = "https://ls.st/alert-stream-status";
+
+// One line per source saying when its last alert arrived, so a quiet stream
+// reads as quiet rather than as a broken site. Renders nothing when the status
+// request failed (sources is null). "Quiet stretches are normal" is shown only
+// when the Rubin feed was also checked recently; otherwise the page says it may
+// be out of date. ZTF runs once a day, so it gets no staleness rule.
+function SourceStatusLines({ sources }) {
+  if (!sources) return null;
+
+  const lines = STATUS_SOURCES.map(({ source, alertType }) => {
+    const entry = sources.find((s) => s.source === source);
+    if (!entry) return null;
+    return {
+      source,
+      label: getSourceInfo(alertType).label,
+      last: entry.last_ingested_at,
+      checked: entry.last_checked_at ?? null,
+    };
+  }).filter(Boolean);
+  if (lines.length === 0) return null;
+
+  const rubin = lines.find((l) => l.source === "fink_lsst");
+  const rubinQuiet =
+    rubin?.last != null &&
+    Date.now() - new Date(rubin.last).getTime() > RUBIN_QUIET_HOURS * 3600 * 1000;
+  const rubinCheckedRecently =
+    rubin?.checked != null &&
+    Date.now() - new Date(rubin.checked).getTime() <= RUBIN_CHECK_STALE_MINUTES * 60 * 1000;
+
+  return (
+    <div className="text-xs text-white/40 space-y-1">
+      {lines.map((l) => (
+        <div key={l.source}>
+          <p>
+            {l.last
+              ? `Last ${l.label} alert received: ${formatUtcTimestamp(l.last)} (${formatAge(l.last)})`
+              : `No ${l.label} alerts received yet`}
+          </p>
+          <p className="text-white/30">
+            {l.checked
+              ? `Last checked: ${formatUtcTimestamp(l.checked)} (${formatAge(l.checked)})`
+              : "Never checked"}
+          </p>
+        </div>
+      ))}
+      {rubinQuiet && !rubinCheckedRecently && (
+        <p>
+          Rubin Scout has not been able to check this feed recently, so the information above may
+          be out of date.
+        </p>
+      )}
+      {rubinQuiet && rubinCheckedRecently && (
+        <p>
+          Rubin sends alerts only while it is observing, so quiet stretches are normal.{" "}
+          <a
+            href={RUBIN_STATUS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-white/60"
+          >
+            Rubin's own status page
+          </a>
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ── Stats bar ─────────────────────────────────────────────────────────────────
 
-function LiveStatsBar({ total, classifications, lastIngested, loading }) {
+function LiveStatsBar({ total, classifications, sourceStatus, loading }) {
   if (loading) {
     return (
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-        {[...Array(3)].map((_, i) => (
-          <div key={i} className="bg-white/5 rounded-lg p-4 animate-pulse h-20" />
-        ))}
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          {[...Array(2)].map((_, i) => (
+            <div key={i} className="bg-white/5 rounded-lg p-4 animate-pulse h-20" />
+          ))}
+        </div>
+        <SourceStatusLines sources={sourceStatus} />
       </div>
     );
   }
@@ -69,28 +154,25 @@ function LiveStatsBar({ total, classifications, lastIngested, loading }) {
       icon: Star,
       color: "text-yellow-400",
     },
-    {
-      label: "Last Ingested",
-      value: lastIngested ? formatTimeSince(lastIngested) : "—",
-      icon: Clock,
-      color: "text-green-400",
-    },
   ];
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-      {cards.map((card) => (
-        <div
-          key={card.label}
-          className="bg-white/[0.03] border border-white/[0.06] rounded-lg p-4 flex items-center gap-3"
-        >
-          <card.icon className={`w-5 h-5 ${card.color} shrink-0`} />
-          <div>
-            <p className="text-xl font-semibold font-mono">{card.value}</p>
-            <p className="text-xs text-white/40">{card.label}</p>
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        {cards.map((card) => (
+          <div
+            key={card.label}
+            className="bg-white/[0.03] border border-white/[0.06] rounded-lg p-4 flex items-center gap-3"
+          >
+            <card.icon className={`w-5 h-5 ${card.color} shrink-0`} />
+            <div>
+              <p className="text-xl font-semibold font-mono">{card.value}</p>
+              <p className="text-xs text-white/40">{card.label}</p>
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
+      <SourceStatusLines sources={sourceStatus} />
     </div>
   );
 }
@@ -183,11 +265,11 @@ export default function LiveSky() {
   const [selectedClass, setSelectedClass] = useState("");
   const [selectedSurvey, setSelectedSurvey] = useState("");
   const [page, setPage] = useState(1);
+  // Per-source "last alert received" status. Its own request, so a failure
+  // here never touches the alert list; null means nothing to show.
+  const [sourceStatus, setSourceStatus] = useState(null);
 
   const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
-
-  // Derive last-ingested from the first (most-recent) alert
-  const lastIngested = alerts[0]?.ingested_at ?? null;
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -216,6 +298,25 @@ export default function LiveSky() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Source status: independent of the list, the filters and the page.
+  useEffect(() => {
+    let cancelled = false;
+    const fetchStatus = async () => {
+      try {
+        const res = await getLiveStatus();
+        if (!cancelled) setSourceStatus(Array.isArray(res?.sources) ? res.sources : null);
+      } catch {
+        if (!cancelled) setSourceStatus(null);
+      }
+    };
+    fetchStatus();
+    const id = setInterval(fetchStatus, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, []);
 
   // Reset to page 1 when either filter changes
   useEffect(() => {
@@ -263,7 +364,7 @@ export default function LiveSky() {
       <LiveStatsBar
         total={total}
         classifications={classifications}
-        lastIngested={lastIngested}
+        sourceStatus={sourceStatus}
         loading={loading}
       />
 

@@ -6,12 +6,14 @@ Coverage:
   2. GET /api/alerts/live
   3. GET /api/alerts/live/classifications
   4. GET /api/live-alerts/live/{external_id}
+  5. GET /api/alerts/live/status
 
 No real database or HTTP calls — DB sessions are replaced with AsyncMock via
 dependency_overrides, following the same pattern as test_api.py.
 """
 
 import json
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -921,3 +923,142 @@ def test_alert_live_model_declares_the_detected_at_index():
     # Plain btree and non-unique: a unique index would reject legitimate
     # alerts that share a detection timestamp.
     assert by_name["ix_alerts_live_detected_at"].unique is False
+
+
+# ── 5. GET /api/alerts/live/status ────────────────────────────────────────────
+
+def _make_status_row(name, last_ingested_at, alerts_last_24h, last_checked_at=None):
+    row = MagicMock()
+    row.name = name
+    row.last_ingested_at = last_ingested_at
+    row.last_checked_at = last_checked_at
+    row.alerts_last_24h = alerts_last_24h
+    return row
+
+
+async def _get_status(rows, captured=None):
+    """GET /api/alerts/live/status against a fake session returning ``rows``."""
+    result = MagicMock()
+    result.all.return_value = rows
+
+    async def _execute(stmt):
+        if captured is not None:
+            captured.append(stmt)
+        return result
+
+    session = MagicMock()
+    session.execute = AsyncMock(side_effect=_execute)
+
+    async def _mock_db():
+        yield session
+
+    app.dependency_overrides[get_db] = _mock_db
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.get("/api/alerts/live/status")
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+@pytest.mark.anyio
+async def test_live_status_returns_both_sources_with_time_and_count():
+    rows = [
+        _make_status_row("fink_lsst", datetime(2026, 12, 17, 7, 39, tzinfo=timezone.utc), 12),
+        _make_status_row("fink_ztf", datetime(2026, 12, 17, 10, 2, tzinfo=timezone.utc), 340),
+    ]
+    response = await _get_status(rows)
+    assert response.status_code == 200
+    by_source = {s["source"]: s for s in response.json()["sources"]}
+    assert set(by_source) == {"fink_lsst", "fink_ztf"}
+    assert by_source["fink_lsst"]["last_ingested_at"] == "2026-12-17T07:39:00+00:00"
+    assert by_source["fink_lsst"]["alerts_last_24h"] == 12
+    assert by_source["fink_ztf"]["last_ingested_at"] == "2026-12-17T10:02:00+00:00"
+    assert by_source["fink_ztf"]["alerts_last_24h"] == 340
+
+
+@pytest.mark.anyio
+async def test_live_status_source_with_no_rows_is_null_and_zero():
+    rows = [
+        _make_status_row("fink_lsst", None, 0),
+        _make_status_row("fink_ztf", datetime(2026, 12, 17, 10, 2, tzinfo=timezone.utc), 5),
+    ]
+    response = await _get_status(rows)
+    by_source = {s["source"]: s for s in response.json()["sources"]}
+    assert by_source["fink_lsst"]["last_ingested_at"] is None
+    assert by_source["fink_lsst"]["alerts_last_24h"] == 0
+
+
+@pytest.mark.anyio
+async def test_live_status_times_are_utc_iso_strings():
+    """A non-UTC-aware value is converted to UTC; a naive one is read as UTC."""
+    plus_two = timezone(timedelta(hours=2))
+    rows = [
+        _make_status_row("fink_lsst", datetime(2026, 12, 17, 9, 39, tzinfo=plus_two), 1),
+        _make_status_row("fink_ztf", datetime(2026, 12, 17, 10, 2), 1),
+    ]
+    response = await _get_status(rows)
+    by_source = {s["source"]: s for s in response.json()["sources"]}
+    assert by_source["fink_lsst"]["last_ingested_at"] == "2026-12-17T07:39:00+00:00"
+    assert by_source["fink_ztf"]["last_ingested_at"] == "2026-12-17T10:02:00+00:00"
+    for source in by_source.values():
+        parsed = datetime.fromisoformat(source["last_ingested_at"])
+        assert parsed.utcoffset() == timedelta(0)
+
+
+@pytest.mark.anyio
+async def test_live_status_query_is_one_grouped_query_over_active_sources():
+    """Inactive sources are excluded in SQL, and it is a single grouped query."""
+    captured = []
+    response = await _get_status([], captured)
+    assert response.status_code == 200
+    assert response.json() == {"sources": []}
+    assert len(captured) == 1
+    compiled = str(captured[0].compile(compile_kwargs={"literal_binds": True})).lower()
+    assert "alert_sources.is_active is true" in compiled
+    assert "group by alert_sources.name" in compiled
+    assert "max(alerts_live.ingested_at)" in compiled
+    assert "left outer join alerts_live" in compiled
+
+
+def test_live_status_path_resolves_to_status_handler_not_oid_route():
+    """/api/alerts/live/status must not be captured by /api/alerts/{oid} or
+    /api/alerts/{oid}/visibility."""
+    from starlette.routing import Match
+
+    scope = {"type": "http", "method": "GET", "path": "/api/alerts/live/status"}
+    full_matches = [
+        route for route in app.router.routes if route.matches(scope)[0] == Match.FULL
+    ]
+    assert full_matches, "no route matched"
+    assert full_matches[0].endpoint.__name__ == "get_live_status"
+    assert all(r.path != "/api/alerts/{oid}" for r in full_matches[:1])
+
+
+@pytest.mark.anyio
+async def test_live_status_last_checked_at_is_utc_iso_or_null():
+    plus_two = timezone(timedelta(hours=2))
+    rows = [
+        _make_status_row("fink_lsst", None, 0,
+                         last_checked_at=datetime(2026, 12, 17, 9, 45, tzinfo=plus_two)),
+        _make_status_row("fink_ztf", None, 0, last_checked_at=None),
+    ]
+    response = await _get_status(rows)
+    by_source = {s["source"]: s for s in response.json()["sources"]}
+    assert by_source["fink_lsst"]["last_checked_at"] == "2026-12-17T07:45:00+00:00"
+    assert by_source["fink_ztf"]["last_checked_at"] is None
+
+
+@pytest.mark.anyio
+async def test_live_status_last_checked_at_uses_completed_runs_of_the_same_source_only():
+    """The subquery counts only status 'completed' ingestion_log rows whose
+    source equals alert_sources.name, so a newer partial or failed run cannot
+    move last_checked_at. Still one round trip."""
+    captured = []
+    await _get_status([], captured)
+    assert len(captured) == 1
+    compiled = str(captured[0].compile(compile_kwargs={"literal_binds": True})).lower()
+    assert "max(ingestion_log.completed_at)" in compiled
+    assert "ingestion_log.status = 'completed'" in compiled
+    assert "partial" not in compiled and "failed" not in compiled
+    assert "ingestion_log.source = alert_sources.name" in compiled
