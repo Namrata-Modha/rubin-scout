@@ -265,6 +265,18 @@ def _is_retryable_fetch_error(exc: BaseException) -> bool:
         and exc.response.status_code in _RETRYABLE_STATUSES
     )
 
+
+def _is_transient_failure(exc: BaseException) -> bool:
+    """Whether a fetch that failed for good is Fink being briefly unavailable
+    (a gateway status or a timeout), which is logged as WARNING, not ERROR."""
+    if isinstance(exc, httpx.TimeoutException):
+        return True
+    return (
+        isinstance(exc, httpx.HTTPStatusError)
+        and exc.response.status_code in _RETRYABLE_STATUSES
+    )
+
+
 # How many consecutive "partial" IngestionLog cycles with an IDENTICAL
 # window_start must be observed before check_stall() reports a stall. Only
 # meaningful now that MAX_WINDOW_SPAN keeps that window genuinely stable
@@ -330,6 +342,10 @@ class LsstFinkIngestionService:
 
     def __init__(self, api_url: str = LSST_API_URL) -> None:
         self._api_url = api_url
+        # For log levels and the per-cycle summary only; no control flow
+        # that affects retries or the cursor reads these.
+        self._failed_tags: set[str] = set()
+        self._last_failure_transient = False
 
     # ----------------------------------------------------------------------- #
     # Public entry point                                                        #
@@ -382,6 +398,7 @@ class LsstFinkIngestionService:
         inserted = 0
         had_http_error = False
         all_exhausted = True
+        self._failed_tags = set()
 
         try:
             source_id = await self._ensure_source(session)
@@ -393,6 +410,7 @@ class LsstFinkIngestionService:
                 if alerts is None:
                     had_http_error = True
                     all_exhausted = False
+                    self._failed_tags.add(tag)
                     continue
 
                 if not exhausted:
@@ -430,12 +448,19 @@ class LsstFinkIngestionService:
                 # only ever resumes from a row that has one.
                 log.completed_at = datetime.now(timezone.utc)
                 log.status = "partial"
-                logger.warning(
-                    "LSST ingestion did not fully drain its window for at "
-                    "least one tag; the next cycle will retry the identical "
-                    "window [%s, %s] rather than advance past it.",
-                    window_start_dt, window_stop_dt,
-                )
+                if self._failed_tags:
+                    logger.warning(
+                        "%d of %d tags failed, window kept for retry [%s, %s]",
+                        len(self._failed_tags), len(LSST_TAGS),
+                        window_start_dt, window_stop_dt,
+                    )
+                else:
+                    logger.warning(
+                        "LSST ingestion did not fully drain its window for at "
+                        "least one tag; the next cycle will retry the identical "
+                        "window [%s, %s] rather than advance past it.",
+                        window_start_dt, window_stop_dt,
+                    )
 
             log.objects_ingested = inserted
             await session.commit()
@@ -635,16 +660,24 @@ class LsstFinkIngestionService:
                     cursor_dt = _mjd_to_datetime(cluster_mjd) - timedelta(microseconds=1)
                     continue
 
-                logger.error(
-                    "LSST tag %r: a full page of %d alerts all share "
-                    "r:midpointMjdTai=%s, and a targeted follow-up fetch "
-                    "capped at CLUSTER_FETCH_SIZE=%d alerts could not "
-                    "confirm the cluster's true size -- this exceeds "
-                    "automatic recovery. Marking this tag's window as NOT "
-                    "exhausted; the next cycle retries the identical window "
-                    "rather than advancing past unconfirmed data.",
-                    tag, PAGE_SIZE, cluster_mjd, CLUSTER_FETCH_SIZE,
-                )
+                if self._last_failure_transient:
+                    logger.warning(
+                        "LSST tag %r: the follow-up fetch for a same-timestamp "
+                        "cluster at r:midpointMjdTai=%s hit a gateway error or "
+                        "timeout; window kept for retry.",
+                        tag, cluster_mjd,
+                    )
+                else:
+                    logger.error(
+                        "LSST tag %r: a full page of %d alerts all share "
+                        "r:midpointMjdTai=%s, and a targeted follow-up fetch "
+                        "capped at CLUSTER_FETCH_SIZE=%d alerts could not "
+                        "confirm the cluster's true size -- this exceeds "
+                        "automatic recovery. Marking this tag's window as NOT "
+                        "exhausted; the next cycle retries the identical window "
+                        "rather than advancing past unconfirmed data.",
+                        tag, PAGE_SIZE, cluster_mjd, CLUSTER_FETCH_SIZE,
+                    )
                 collected.extend(batch)
                 return collected, False, cluster_mjd
 
@@ -706,6 +739,7 @@ class LsstFinkIngestionService:
             "stopdate": stop,
             "output-format": "json",
         }
+        self._last_failure_transient = False
         try:
             async with httpx.AsyncClient(timeout=FETCH_TIMEOUT_SECONDS) as client:
                 async for attempt in AsyncRetrying(
@@ -733,7 +767,10 @@ class LsstFinkIngestionService:
             # Distinct from the per-attempt warning above: this means we gave
             # up. Logs the exception TYPE because httpx timeouts and connection
             # errors all stringify to the empty string.
-            logger.error(
+            self._last_failure_transient = _is_transient_failure(exc)
+            self._failed_tags.add(tag)
+            log_give_up = logger.warning if self._last_failure_transient else logger.error
+            log_give_up(
                 "Giving up on LSST tag %r after %d attempt(s): %s: %s",
                 tag, FETCH_MAX_ATTEMPTS, type(exc).__name__,
                 str(exc) or "(no message)",
@@ -741,6 +778,7 @@ class LsstFinkIngestionService:
             return None
 
         if resp.status_code != 200:
+            self._failed_tags.add(tag)
             logger.error(
                 "LSST Fink returned HTTP %d for tag %r: %.200s",
                 resp.status_code, tag, resp.text,
@@ -750,10 +788,12 @@ class LsstFinkIngestionService:
         try:
             data = resp.json()
         except Exception as exc:
+            self._failed_tags.add(tag)
             logger.error("Failed to parse LSST Fink JSON for tag %r: %s", tag, exc)
             return None
 
         if not isinstance(data, list):
+            self._failed_tags.add(tag)
             logger.warning(
                 "Unexpected LSST Fink response shape for %r: %s",
                 tag, type(data).__name__,
