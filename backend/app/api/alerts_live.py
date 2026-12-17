@@ -4,7 +4,7 @@ Live alert stream endpoints — backed by the alerts_live table.
 Routes:
   GET /api/alerts/live                       Paginated live alerts with optional classification filter
   GET /api/alerts/live/classifications       Distinct classification values + row counts
-  GET /api/alerts/live/status                Per active source: last ingested time + 24h count
+  GET /api/alerts/live/status                Per active source: last ingested, last checked, 24h count
   GET /api/live-alerts/live/{external_id}    Single alert detail with parsed raw_payload fields
 """
 
@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.models import AlertLive, AlertSource
+from app.models.models import AlertLive, AlertSource, IngestionLog
 from app.security import limiter
 from app.utils.constellations import add_constellation, constellation_of
 
@@ -141,8 +141,15 @@ async def get_live_status(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Per active source: when its newest alert was ingested, and how many
-    arrived in the last 24 hours.
+    """Per active source: when its newest alert was ingested, when its feed
+    was last checked, and how many alerts arrived in the last 24 hours.
+
+    ``last_checked_at`` is the latest ``completed_at`` among ingestion_log
+    rows with status ``completed`` for that source (ingestion_log.source uses
+    the same names as alert_sources.name). Partial, failed and running runs
+    do not count as a check. It is what separates a quiet feed from an
+    ingestion that has stopped: ``last_ingested_at`` only moves when a row
+    is stored.
 
     Lets a visitor tell a quiet stream from a broken site -- Rubin sends
     alerts only while it is observing, so days can pass with none. Sources
@@ -155,10 +162,20 @@ async def get_live_status(
     milliseconds. Revisit if the table grows by orders of magnitude.
     """
     cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    last_checked = (
+        select(func.max(IngestionLog.completed_at))
+        .where(
+            IngestionLog.source == AlertSource.name,
+            IngestionLog.status == "completed",
+        )
+        .correlate(AlertSource)
+        .scalar_subquery()
+    )
     stmt = (
         select(
             AlertSource.name,
             func.max(AlertLive.ingested_at).label("last_ingested_at"),
+            last_checked.label("last_checked_at"),
             func.count(AlertLive.id)
             .filter(AlertLive.ingested_at >= cutoff)
             .label("alerts_last_24h"),
@@ -176,6 +193,7 @@ async def get_live_status(
             {
                 "source": row.name,
                 "last_ingested_at": _utc_iso(row.last_ingested_at),
+                "last_checked_at": _utc_iso(row.last_checked_at),
                 "alerts_last_24h": row.alerts_last_24h,
             }
             for row in result.all()

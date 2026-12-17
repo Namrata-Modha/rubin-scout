@@ -259,6 +259,23 @@ export function formatUtcTimestamp(isoString) {
   return `${text} UTC`;
 }
 
+/**
+ * Relative age with correct singular/plural ("1 hour ago"). A time in the
+ * future (clock skew) reads as "just now". formatTimeSince is left as it is
+ * because other pages show its output.
+ */
+export function formatAge(isoString) {
+  const date = new Date(isoString);
+  if (!isoString || Number.isNaN(date.getTime())) return "unknown";
+  const mins = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
+  if (mins < 1) return "just now";
+  const unit = (n, word) => `${n} ${word}${n === 1 ? "" : "s"} ago`;
+  if (mins < 60) return unit(mins, "minute");
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return unit(hours, "hour");
+  return unit(Math.floor(hours / 24), "day");
+}
+
 export function formatFirstSeen(isoString) {
   if (!isoString) return "";
   const date = new Date(isoString);

@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Filter, RefreshCw, Activity, Star } from "lu
 import SkyMap from "../components/SkyMap";
 import SourceBadge, { getSourceInfo } from "../components/SourceBadge";
 import { getLiveAlerts, getLiveClassifications, getLiveStatus } from "../lib/api";
-import { getClassInfo, formatTimeSince, formatUtcTimestamp } from "../lib/cosmos";
+import { getClassInfo, formatTimeSince, formatAge, formatUtcTimestamp } from "../lib/cosmos";
 
 const PER_PAGE = 50;
 
@@ -51,18 +51,28 @@ const STATUS_SOURCES = [
 ];
 
 const RUBIN_QUIET_HOURS = 12;
+// A feed checked longer ago than this is not reassuring: a quiet stream and a
+// stopped ingestion would look the same.
+const RUBIN_CHECK_STALE_MINUTES = 60;
 const RUBIN_STATUS_URL = "https://ls.st/alert-stream-status";
 
 // One line per source saying when its last alert arrived, so a quiet stream
 // reads as quiet rather than as a broken site. Renders nothing when the status
-// request failed (sources is null). No cause is claimed for a quiet stretch.
+// request failed (sources is null). "Quiet stretches are normal" is shown only
+// when the Rubin feed was also checked recently; otherwise the page says it may
+// be out of date. ZTF runs once a day, so it gets no staleness rule.
 function SourceStatusLines({ sources }) {
   if (!sources) return null;
 
   const lines = STATUS_SOURCES.map(({ source, alertType }) => {
     const entry = sources.find((s) => s.source === source);
     if (!entry) return null;
-    return { source, label: getSourceInfo(alertType).label, last: entry.last_ingested_at };
+    return {
+      source,
+      label: getSourceInfo(alertType).label,
+      last: entry.last_ingested_at,
+      checked: entry.last_checked_at ?? null,
+    };
   }).filter(Boolean);
   if (lines.length === 0) return null;
 
@@ -70,17 +80,33 @@ function SourceStatusLines({ sources }) {
   const rubinQuiet =
     rubin?.last != null &&
     Date.now() - new Date(rubin.last).getTime() > RUBIN_QUIET_HOURS * 3600 * 1000;
+  const rubinCheckedRecently =
+    rubin?.checked != null &&
+    Date.now() - new Date(rubin.checked).getTime() <= RUBIN_CHECK_STALE_MINUTES * 60 * 1000;
 
   return (
     <div className="text-xs text-white/40 space-y-1">
       {lines.map((l) => (
-        <p key={l.source}>
-          {l.last
-            ? `Last ${l.label} alert received: ${formatUtcTimestamp(l.last)} (${formatTimeSince(l.last)})`
-            : `No ${l.label} alerts received yet`}
-        </p>
+        <div key={l.source}>
+          <p>
+            {l.last
+              ? `Last ${l.label} alert received: ${formatUtcTimestamp(l.last)} (${formatAge(l.last)})`
+              : `No ${l.label} alerts received yet`}
+          </p>
+          <p className="text-white/30">
+            {l.checked
+              ? `Last checked: ${formatUtcTimestamp(l.checked)} (${formatAge(l.checked)})`
+              : "Never checked"}
+          </p>
+        </div>
       ))}
-      {rubinQuiet && (
+      {rubinQuiet && !rubinCheckedRecently && (
+        <p>
+          Rubin Scout has not been able to check this feed recently, so the information above may
+          be out of date.
+        </p>
+      )}
+      {rubinQuiet && rubinCheckedRecently && (
         <p>
           Rubin sends alerts only while it is observing, so quiet stretches are normal.{" "}
           <a
