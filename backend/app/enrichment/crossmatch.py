@@ -61,6 +61,17 @@ SIMBAD_PAUSE_SECONDS = 3600.0
 # queue forever. In memory only, capped, oldest dropped first.
 SIMBAD_FAILED_SKIP_SECONDS = 6 * 3600.0
 SIMBAD_FAILED_MAX_ENTRIES = 5000
+# An object SIMBAD answered "no match" for is left out of the scheduler's batch
+# for this long, so objects behind it get asked. A separate record from the
+# failed one, also in memory only, capped, oldest dropped first.
+SIMBAD_NO_MATCH_SKIP_SECONDS = 24 * 3600.0
+SIMBAD_NO_MATCH_MAX_ENTRIES = 5000
+# An object for which a host returned unreadable rows, and which did not end up
+# matched, is left out of the scheduler's batch for this long. Otherwise such
+# objects become adjacent once their neighbours are skipped and trip the
+# consecutive-failure stop. In memory only, capped, oldest dropped first.
+SIMBAD_UNREADABLE_SKIP_SECONDS = 6 * 3600.0
+SIMBAD_UNREADABLE_MAX_ENTRIES = 5000
 
 # Real socket timeouts, injected into the requests session each SIMBAD client
 # uses (see _TimeoutAdapter). Without them a dead host blocks ~135 s, and --
@@ -233,6 +244,12 @@ class EnrichmentService:
         self._clock = clock
         # oid -> clock time of the failure, oldest first.
         self._failed: OrderedDict[str, float] = OrderedDict()
+        # oid -> clock time of the "no match" answer, oldest first.
+        self._no_match: OrderedDict[str, float] = OrderedDict()
+        # oid -> clock time of the unreadable answer, oldest first.
+        self._unreadable: OrderedDict[str, float] = OrderedDict()
+        # Whether the last enrich_object call that got an answer got an empty one.
+        self._last_answer_empty = False
         self._paused_until: Optional[float] = None
         # Failed host calls of the cycle in progress, for its summary warning.
         self._lookup_failures: list[_LookupFailure] = []
@@ -240,22 +257,44 @@ class EnrichmentService:
     def _now(self) -> float:
         return self._clock() if self._clock else time.monotonic()
 
+    def _unexpired_oids(self, record: OrderedDict[str, float], ttl: float) -> set[str]:
+        if record:
+            now = self._now()
+            while record:
+                oldest = next(iter(record))
+                if now - record[oldest] < ttl:
+                    break
+                del record[oldest]
+        return set(record)
+
+    def _record(self, record: OrderedDict[str, float], oid: str, cap: int) -> None:
+        record[oid] = self._now()
+        record.move_to_end(oid)
+        while len(record) > cap:
+            record.popitem(last=False)
+
     def recently_failed_oids(self) -> set[str]:
         """Objects to leave out of the next batch. Drops expired entries."""
-        if self._failed:
-            now = self._now()
-            while self._failed:
-                oldest = next(iter(self._failed))
-                if now - self._failed[oldest] < SIMBAD_FAILED_SKIP_SECONDS:
-                    break
-                del self._failed[oldest]
-        return set(self._failed)
+        return self._unexpired_oids(self._failed, SIMBAD_FAILED_SKIP_SECONDS)
 
     def _record_failure(self, oid: str) -> None:
-        self._failed[oid] = self._now()
-        self._failed.move_to_end(oid)
-        while len(self._failed) > SIMBAD_FAILED_MAX_ENTRIES:
-            self._failed.popitem(last=False)
+        self._record(self._failed, oid, SIMBAD_FAILED_MAX_ENTRIES)
+
+    def recent_no_match_oids(self) -> set[str]:
+        """Objects SIMBAD recently had nothing for, to leave out of the next
+        batch. Drops expired entries."""
+        return self._unexpired_oids(self._no_match, SIMBAD_NO_MATCH_SKIP_SECONDS)
+
+    def _record_no_match(self, oid: str) -> None:
+        self._record(self._no_match, oid, SIMBAD_NO_MATCH_MAX_ENTRIES)
+
+    def recently_unreadable_oids(self) -> set[str]:
+        """Objects SIMBAD recently returned unreadable rows for, to leave out of
+        the next batch. Drops expired entries."""
+        return self._unexpired_oids(self._unreadable, SIMBAD_UNREADABLE_SKIP_SECONDS)
+
+    def _record_unreadable(self, oid: str) -> None:
+        self._record(self._unreadable, oid, SIMBAD_UNREADABLE_MAX_ENTRIES)
 
     def simbad_paused(self) -> bool:
         """True while the SIMBAD step is paused after a consecutive-failure stop."""
@@ -361,6 +400,7 @@ class EnrichmentService:
             )
             return False
 
+        self._last_answer_empty = simbad_result is None
         if simbad_result:
             await session.execute(
                 update(Object)
@@ -502,6 +542,7 @@ class EnrichmentService:
                     break
 
                 failures_before = len(self._lookup_failures)
+                self._last_answer_empty = False
                 answered = await self.enrich_object(session, oid, ra, dec, host=hosts[host_idx])
                 if not answered and host_idx + 1 < len(hosts):
                     # First failure of a host: move the rest of this cycle to the
@@ -510,14 +551,26 @@ class EnrichmentService:
                     host_idx += 1
                     answered = await self.enrich_object(session, oid, ra, dec, host=hosts[host_idx])
 
+                object_failures = self._lookup_failures[failures_before:]
+                rows_unreadable = any(f.answered for f in object_failures)
+                matched = answered and not self._last_answer_empty
+                if matched:
+                    self._unreadable.pop(oid, None)
+                elif rows_unreadable:
+                    self._record_unreadable(oid)
                 if answered:
                     enriched += 1
                     timeouts = 0
                     answering_host = hosts[host_idx]
                     self._failed.pop(oid, None)
+                    # An empty answer from the mirror does not count if the
+                    # first host returned rows for this object.
+                    if self._last_answer_empty and not rows_unreadable:
+                        self._record_no_match(oid)
+                    else:
+                        self._no_match.pop(oid, None)
                 else:
-                    object_failures = self._lookup_failures[failures_before:]
-                    if not any(f.answered for f in object_failures):
+                    if not rows_unreadable:
                         self._record_failure(oid)
                     timeouts += 1
                     if timeouts >= SIMBAD_MAX_CONSECUTIVE_TIMEOUTS:
