@@ -740,6 +740,7 @@ class LsstFinkIngestionService:
             "output-format": "json",
         }
         self._last_failure_transient = False
+        attempts_made = 0
         try:
             async with httpx.AsyncClient(timeout=FETCH_TIMEOUT_SECONDS) as client:
                 async for attempt in AsyncRetrying(
@@ -756,6 +757,7 @@ class LsstFinkIngestionService:
                     ),
                     reraise=True,
                 ):
+                    attempts_made = attempt.retry_state.attempt_number
                     with attempt:
                         resp = await client.get(self._api_url, params=params)
                         # Turn a retryable gateway status into an exception so
@@ -772,7 +774,7 @@ class LsstFinkIngestionService:
             log_give_up = logger.warning if self._last_failure_transient else logger.error
             log_give_up(
                 "Giving up on LSST tag %r after %d attempt(s): %s: %s",
-                tag, FETCH_MAX_ATTEMPTS, type(exc).__name__,
+                tag, attempts_made, type(exc).__name__,
                 str(exc) or "(no message)",
             )
             return None

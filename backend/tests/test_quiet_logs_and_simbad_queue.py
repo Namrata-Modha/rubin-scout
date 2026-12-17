@@ -13,7 +13,8 @@ import httpx
 import pytest
 import requests
 from astropy.table import Table
-from pyvo.dal.exceptions import DALQueryError, DALServiceError
+from astroquery.exceptions import TableParseError
+from pyvo.dal.exceptions import DALFormatError, DALQueryError, DALServiceError
 from sqlalchemy.dialects import postgresql
 
 import app.enrichment.crossmatch as xm
@@ -395,6 +396,107 @@ def test_a_timeout_wrapped_by_pyvo_is_labelled_as_the_timeout():
         assert xm._error_class(_unavailable(wrapped)) == "ReadTimeout"
 
 
+# --- expected upstream trouble vs. a bug on our side ------------------------
+
+def _with_client(service, query_region):
+    """Run the real _query_simbad_host against a fake astroquery client."""
+    del service._query_simbad_host
+    client = MagicMock()
+    client.query_region.side_effect = query_region
+    return patch.object(xm, "_simbad_client", return_value=client), client
+
+
+@pytest.mark.asyncio
+async def test_an_attribute_error_logs_one_error_with_traceback_and_counts_to_the_stop(
+    svc, caplog
+):
+    def broken(*_args, **_kwargs):
+        raise AttributeError("'NoneType' object has no attribute 'query'")
+
+    patcher, client = _with_client(svc, broken)
+    with patcher, caplog.at_level(logging.WARNING):
+        assert await _run(svc, _objs(10)) == 0
+
+    records = _warnings(caplog)
+    assert [r.levelno for r in records] == [logging.ERROR]
+    exc_type, _exc, tb = records[0].exc_info
+    assert exc_type is AttributeError
+    assert tb is not None
+    assert "in broken" in logging.Formatter().formatException(records[0].exc_info)
+    assert "failed 3 times in a row" in records[0].message
+    assert "\n" not in records[0].message
+    # Same calls, pause and skip list as for an outage.
+    assert client.query_region.call_count == 4
+    assert svc.simbad_paused()
+    assert svc.recently_failed_oids() == {"SN0", "SN1", "SN2"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc",
+    [
+        DALQueryError("TAP service too busy"),
+        DALServiceError("503 Service Unavailable"),
+        requests.ReadTimeout("read timed out"),
+        requests.ConnectionError("refused"),
+        TimeoutError("slow"),
+    ],
+    ids=["busy", "service-error", "read-timeout", "connection", "timeout"],
+)
+async def test_upstream_trouble_stays_at_warning(svc, caplog, exc):
+    patcher, _client = _with_client(svc, exc)
+    with patcher, caplog.at_level(logging.WARNING):
+        await _run(svc, _objs(10))
+    records = _warnings(caplog)
+    assert [r.levelno for r in records] == [logging.WARNING]
+    assert not records[0].exc_info
+
+
+@pytest.mark.asyncio
+async def test_the_per_call_timeout_stays_at_warning(svc, caplog, monkeypatch):
+    async def never_returns(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(xm.asyncio, "to_thread", never_returns)
+    monkeypatch.setattr(xm, "SIMBAD_CALL_TIMEOUT_SECONDS", 0.02)
+    with caplog.at_level(logging.WARNING):
+        await _run(svc, _objs(1))
+    assert [r.levelno for r in _warnings(caplog)] == [logging.WARNING]
+
+
+@pytest.mark.asyncio
+async def test_one_unexpected_failure_among_expected_ones_raises_the_cycle_to_error(svc, caplog):
+    svc.fake.behaviour = {
+        CDS: _unavailable(DALQueryError("TAP service too busy")),
+        HARVARD: _unavailable(KeyError("first")),
+    }
+    with caplog.at_level(logging.WARNING):
+        await _run(svc, _objs(10))
+    records = _warnings(caplog)
+    assert [r.levelno for r in records] == [logging.ERROR]
+    assert records[0].exc_info[1] is svc.fake.behaviour[HARVARD].__cause__
+
+
+@pytest.mark.parametrize(
+    "cause, unexpected",
+    [
+        (AttributeError("x"), True),
+        (TypeError("x"), True),
+        (KeyError("x"), True),
+        (ValueError("x"), True),
+        (DALQueryError("TAP service too busy"), False),
+        (DALServiceError("x"), False),
+        (DALFormatError(reason="unreadable VOTable"), False),
+        (TableParseError("unreadable"), False),
+        (requests.ConnectTimeout("x"), False),
+        (ConnectionResetError("x"), False),
+    ],
+    ids=lambda value: type(value).__name__ if isinstance(value, BaseException) else "",
+)
+def test_failure_classification(cause, unexpected):
+    assert (xm._unexpected_cause(_unavailable(cause)) is cause) is unexpected
+
+
 # --- Fink LSST log levels ---------------------------------------------------
 
 @pytest.fixture
@@ -445,6 +547,23 @@ async def test_a_non_timeout_transport_failure_still_logs_error(no_backoff, monk
         assert await LsstFinkIngestionService()._fetch_page("in_tns", "s", "e") is None
     gave_up = [r for r in caplog.records if "Giving up on LSST tag" in r.message]
     assert [r.levelno for r in gave_up] == [logging.ERROR]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "outcome, attempts",
+    [(httpx.DecodingError("garbled"), 1), (504, 3), (httpx.ReadTimeout(""), 3)],
+    ids=["immediate", "three-504s", "three-timeouts"],
+)
+async def test_giving_up_reports_the_attempts_actually_made(
+    outcome, attempts, no_backoff, monkeypatch, caplog
+):
+    _always(monkeypatch, outcome)
+    with caplog.at_level(logging.WARNING):
+        assert await LsstFinkIngestionService()._fetch_page("in_tns", "s", "e") is None
+    gave_up = [r.message for r in caplog.records if "Giving up on LSST tag" in r.message]
+    assert len(gave_up) == 1
+    assert f"after {attempts} attempt(s)" in gave_up[0]
 
 
 @pytest.mark.asyncio

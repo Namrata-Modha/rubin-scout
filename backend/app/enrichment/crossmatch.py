@@ -7,6 +7,7 @@ Has it already been reported by another group?
 """
 
 import asyncio
+import http.client
 import logging
 import threading
 import time
@@ -17,10 +18,13 @@ from typing import Callable, NamedTuple, Optional
 import astropy.units as u
 import numpy as np
 import requests
+import urllib3
 from astropy.coordinates import SkyCoord
+from astropy.io.votable.exceptions import VOTableSpecError
+from astroquery import exceptions as astroquery_exc
 from astroquery.simbad import SimbadClass
 from astroquery.simbad import conf as simbad_conf
-from pyvo.dal.exceptions import DALServiceError
+from pyvo.dal.exceptions import DALAccessError, DALServiceError
 from requests.adapters import HTTPAdapter
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -96,6 +100,32 @@ class _LookupFailure(NamedTuple):
     host: str
     error: str
     answered: bool
+    # Set when the failure is not upstream trouble; raises the cycle to ERROR.
+    unexpected: Optional[BaseException] = None
+
+
+# What SIMBAD or the network can do to us on a bad day. Any other exception
+# class is more likely a bug on our side.
+_EXPECTED_UPSTREAM_ERRORS = (
+    DALAccessError,  # every pyvo service, query ("too busy") and format error
+    astroquery_exc.RemoteServiceError,
+    astroquery_exc.TimeoutError,
+    astroquery_exc.TableParseError,
+    astroquery_exc.EmptyResponseError,
+    VOTableSpecError,
+    requests.RequestException,
+    urllib3.exceptions.HTTPError,
+    http.client.HTTPException,
+    OSError,  # includes TimeoutError and ConnectionError
+)
+
+
+def _unexpected_cause(exc: SimbadUnavailable) -> Optional[BaseException]:
+    """The exception behind ``exc`` if it is not expected upstream trouble."""
+    cause = exc.__cause__
+    if cause is None or isinstance(cause, _EXPECTED_UPSTREAM_ERRORS):
+        return None
+    return cause
 
 
 def _error_class(exc: BaseException) -> str:
@@ -239,7 +269,11 @@ class EnrichmentService:
         logger.info(f"SIMBAD step paused until {until:%Y-%m-%d %H:%M} UTC")
 
     def _warn_about_cycle(self, skipped: int, notes: list[str]) -> None:
-        """The one SIMBAD warning a cycle may log. Silent on a good day."""
+        """The one SIMBAD summary a cycle may log. Silent on a good day.
+
+        WARNING, or ERROR with the first unexpected exception's traceback if any
+        failure was not upstream trouble.
+        """
         failures = self._lookup_failures
         if not failures and not notes:
             return
@@ -254,7 +288,12 @@ class EnrichmentService:
             )
             parts[0] += f" ({detail})"
         parts.append(f"{skipped} objects skipped as recently failed")
-        logger.warning("SIMBAD: " + "; ".join(parts + notes))
+        message = "SIMBAD: " + "; ".join(parts + notes)
+        unexpected = next((f.unexpected for f in failures if f.unexpected is not None), None)
+        if unexpected is not None:
+            logger.error(message, exc_info=unexpected)
+        else:
+            logger.warning(message)
 
     def _simbad_hosts(self) -> list[str]:
         """SIMBAD hosts in the order to try them: the configured one, then the
@@ -313,7 +352,12 @@ class EnrichmentService:
         except SimbadUnavailable as e:
             logger.debug(f"SIMBAD host {host} unavailable for {oid}: {e}")
             self._lookup_failures.append(
-                _LookupFailure(host, _error_class(e), isinstance(e, SimbadUnreadable))
+                _LookupFailure(
+                    host,
+                    _error_class(e),
+                    isinstance(e, SimbadUnreadable),
+                    _unexpected_cause(e),
+                )
             )
             return False
 
