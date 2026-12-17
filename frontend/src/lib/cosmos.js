@@ -226,17 +226,21 @@ export function formatTimeSince(isoString) {
   const date = new Date(isoString);
   const now = new Date();
   const diffMs = now - date;
+  // A time in the future (clock skew) is not a negative age.
+  if (diffMs < 0) return "just now";
   const mins = Math.floor(diffMs / 60000);
   const hours = Math.floor(mins / 60);
   const days = Math.floor(hours / 24);
   const months = Math.floor(days / 30);
   const years = Math.floor(days / 365);
 
-  if (mins < 60) return `${mins} minutes ago`;
-  if (hours < 24) return `${hours} hours ago`;
-  if (days < 30) return `${days} days ago`;
-  if (months < 12) return `${months} months ago`;
-  return `${years} years ago`;
+  const ago = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+
+  if (mins < 60) return ago(mins, "minute");
+  if (hours < 24) return ago(hours, "hour");
+  if (days < 30) return ago(days, "day");
+  if (months < 12) return ago(months, "month");
+  return ago(years, "year");
 }
 
 /**

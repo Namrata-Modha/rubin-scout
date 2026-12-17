@@ -50,17 +50,14 @@ const STATUS_SOURCES = [
   { source: "fink_ztf", alertType: "ztf_fink" },
 ];
 
-const RUBIN_QUIET_HOURS = 12;
-// A feed checked longer ago than this is not reassuring: a quiet stream and a
-// stopped ingestion would look the same.
+// A Rubin feed last checked longer ago than this (or never) may be out of date.
 const RUBIN_CHECK_STALE_MINUTES = 60;
-const RUBIN_STATUS_URL = "https://ls.st/alert-stream-status";
 
-// One line per source saying when its last alert arrived, so a quiet stream
-// reads as quiet rather than as a broken site. Renders nothing when the status
-// request failed (sources is null). "Quiet stretches are normal" is shown only
-// when the Rubin feed was also checked recently; otherwise the page says it may
-// be out of date. ZTF runs once a day, so it gets no staleness rule.
+// One line per source saying when its last alert arrived and when the feed was
+// last checked, plus a plain description of what the page shows. Renders
+// nothing when the status request failed (sources is null). The out-of-date
+// warning follows the Rubin check only, whatever the age of its last alert;
+// ZTF runs once a day, so it gets no staleness rule.
 function SourceStatusLines({ sources }) {
   if (!sources) return null;
 
@@ -77,12 +74,12 @@ function SourceStatusLines({ sources }) {
   if (lines.length === 0) return null;
 
   const rubin = lines.find((l) => l.source === "fink_lsst");
-  const rubinQuiet =
-    rubin?.last != null &&
-    Date.now() - new Date(rubin.last).getTime() > RUBIN_QUIET_HOURS * 3600 * 1000;
-  const rubinCheckedRecently =
-    rubin?.checked != null &&
-    Date.now() - new Date(rubin.checked).getTime() <= RUBIN_CHECK_STALE_MINUTES * 60 * 1000;
+  const rubinCheckStale =
+    rubin != null &&
+    !(
+      rubin.checked != null &&
+      Date.now() - new Date(rubin.checked).getTime() <= RUBIN_CHECK_STALE_MINUTES * 60 * 1000
+    );
 
   return (
     <div className="text-xs text-white/40 space-y-1">
@@ -100,23 +97,14 @@ function SourceStatusLines({ sources }) {
           </p>
         </div>
       ))}
-      {rubinQuiet && !rubinCheckedRecently && (
+      <p>
+        Rubin Scout shows a small, curated selection of Rubin's alerts, picked through the Fink
+        broker, not the full stream.
+      </p>
+      {rubinCheckStale && (
         <p>
           Rubin Scout has not been able to check this feed recently, so the information above may
           be out of date.
-        </p>
-      )}
-      {rubinQuiet && rubinCheckedRecently && (
-        <p>
-          Rubin sends alerts only while it is observing, so quiet stretches are normal.{" "}
-          <a
-            href={RUBIN_STATUS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline hover:text-white/60"
-          >
-            Rubin's own status page
-          </a>
         </p>
       )}
     </div>
