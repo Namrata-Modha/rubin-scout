@@ -527,7 +527,7 @@ class EnrichmentService:
 
                 failures_before = len(self._lookup_failures)
                 self._last_answer_empty = False
-                answered =await self.enrich_object(session, oid, ra, dec, host=hosts[host_idx])
+                answered = await self.enrich_object(session, oid, ra, dec, host=hosts[host_idx])
                 if not answered and host_idx + 1 < len(hosts):
                     # First failure of a host: move the rest of this cycle to the
                     # next one and retry this object there, so it is not lost.
