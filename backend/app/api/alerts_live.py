@@ -4,10 +4,12 @@ Live alert stream endpoints — backed by the alerts_live table.
 Routes:
   GET /api/alerts/live                       Paginated live alerts with optional classification filter
   GET /api/alerts/live/classifications       Distinct classification values + row counts
+  GET /api/alerts/live/status                Per active source: last ingested time + 24h count
   GET /api/live-alerts/live/{external_id}    Single alert detail with parsed raw_payload fields
 """
 
 import math
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -15,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.models import AlertLive
+from app.models.models import AlertLive, AlertSource
 from app.security import limiter
 from app.utils.constellations import add_constellation, constellation_of
 
@@ -122,6 +124,63 @@ async def get_live_classifications(
         for row in rows
     ]
     return {"classifications": classifications, "total": sum(r["count"] for r in classifications)}
+
+
+def _utc_iso(value: datetime | None) -> str | None:
+    """ISO 8601 string in UTC, or None. A naive value is taken to be UTC."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
+
+
+@router.get("/live/status")
+@limiter.limit("60/minute")
+async def get_live_status(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Per active source: when its newest alert was ingested, and how many
+    arrived in the last 24 hours.
+
+    Lets a visitor tell a quiet stream from a broken site -- Rubin sends
+    alerts only while it is observing, so days can pass with none. Sources
+    come from alert_sources (``fink_ztf``, ``fink_lsst``), not from the
+    alert_type strings on alerts_live rows. A source with no rows is still
+    listed, with ``last_ingested_at`` null and a count of 0.
+
+    One grouped query. There is no index on ingested_at, so Postgres scans
+    alerts_live once; at tens of thousands of rows that is a few
+    milliseconds. Revisit if the table grows by orders of magnitude.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    stmt = (
+        select(
+            AlertSource.name,
+            func.max(AlertLive.ingested_at).label("last_ingested_at"),
+            func.count(AlertLive.id)
+            .filter(AlertLive.ingested_at >= cutoff)
+            .label("alerts_last_24h"),
+        )
+        .select_from(AlertSource)
+        .outerjoin(AlertLive, AlertLive.source_id == AlertSource.id)
+        .where(AlertSource.is_active.is_(True))
+        .group_by(AlertSource.name)
+        .order_by(AlertSource.name)
+    )
+    result = await db.execute(stmt)
+
+    return {
+        "sources": [
+            {
+                "source": row.name,
+                "last_ingested_at": _utc_iso(row.last_ingested_at),
+                "alerts_last_24h": row.alerts_last_24h,
+            }
+            for row in result.all()
+        ]
+    }
 
 
 # ---------------------------------------------------------------------------

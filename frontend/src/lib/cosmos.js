@@ -239,6 +239,26 @@ export function formatTimeSince(isoString) {
   return `${years} years ago`;
 }
 
+/**
+ * An absolute time in UTC, always labelled, e.g. "Dec 17, 07:39 UTC". The year
+ * is added only when it is not the current UTC year.
+ */
+export function formatUtcTimestamp(isoString) {
+  const date = new Date(isoString);
+  if (!isoString || Number.isNaN(date.getTime())) return "unknown time";
+  const sameYear = date.getUTCFullYear() === new Date().getUTCFullYear();
+  const text = date.toLocaleString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  return `${text} UTC`;
+}
+
 export function formatFirstSeen(isoString) {
   if (!isoString) return "";
   const date = new Date(isoString);

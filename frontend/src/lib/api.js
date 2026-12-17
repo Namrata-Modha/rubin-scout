@@ -107,6 +107,11 @@ export async function getLiveClassifications() {
   return fetchJSON(`/alerts/live/classifications`);
 }
 
+/** Per-source status: when each active source last ingested an alert, and a 24h count. */
+export async function getLiveStatus() {
+  return fetchJSON(`/alerts/live/status`);
+}
+
 /** Get full detail for a single live alert by its Fink candid external_id. */
 export async function getLiveAlertDetail(externalId) {
   return fetchJSON(`/live-alerts/live/${externalId}`);
