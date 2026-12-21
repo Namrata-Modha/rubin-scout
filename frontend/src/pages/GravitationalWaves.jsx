@@ -23,6 +23,18 @@ const TYPE_STYLES = {
   Terrestrial: { emoji: "❌", color: "#868e96", label: "False Alarm" },
 };
 
+// An event with no mass measurement is stored with an EMPTY classification.
+// It must not fall back to a real type (this used to render as "Black Holes
+// Merging"), and it shows no percentage or probability bar.
+const NOT_MEASURED_STYLE = { emoji: "🌊", color: "#868e96", label: "Type not measured" };
+
+function hasNoMeasuredType(evt) {
+  const cls = evt?.classification;
+  const emptyClassification =
+    cls !== null && typeof cls === "object" && Object.keys(cls).length === 0;
+  return emptyClassification || evt?.type_key === "Unknown";
+}
+
 export default function GravitationalWaves() {
   const [events, setEvents] = useState([]);
   const [total, setTotal] = useState(0);
@@ -154,7 +166,9 @@ export default function GravitationalWaves() {
           </div>
         ) : (
           events.map((evt) => {
-            const style = TYPE_STYLES[evt.type_key] || TYPE_STYLES.BBH;
+            const style = hasNoMeasuredType(evt)
+              ? NOT_MEASURED_STYLE
+              : TYPE_STYLES[evt.type_key] || TYPE_STYLES.BBH;
             const isSelected = selectedEvent === evt.superevent_id;
 
             return (
