@@ -196,12 +196,11 @@ def _classify_significance(catalog_tag: str | None) -> str:
 #
 # The GWTC-6.0 abstract (arXiv 2612.23563) lists 100 candidates with
 # p_astro >= 0.5 that were not vetoed during event validation, while our feed
-# carries 101 GWTC-6.0 rows. One of them is therefore probably the vetoed
-# event. GW250210_123213 (FAR 0.94 per year, no masses) is the SUSPECTED one.
-# THAT IDENTIFICATION IS UNCONFIRMED: it is an inference from the row count,
-# not a reading of any veto field. Until it is confirmed or refuted against the
-# catalog's own event list, this event is held at "unknown" instead of
-# "confident". Remove this entry once that is settled.
+# carries 101 GWTC-6.0 rows. The extra row is the vetoed event: the veto of
+# GW250210_123213 (FAR 0.94 per year, no masses) is CONFIRMED in arXiv
+# 2612.23563, section 2.1.2. The feed itself still carries no veto field, so
+# this table is the only thing keeping that event out of "confident". Remove
+# the entry only if the feed gains a field that shows validation status.
 _SIGNIFICANCE_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("GWTC-6.0", "GW250210_123213"): "unknown",
 }
@@ -263,7 +262,8 @@ def _classify_from_masses(mass_1: float | None, mass_2: float | None) -> dict:
     3 M☉ boundary between neutron stars and black holes:
 
         mass_2 < 3:
-            mass_1 > 5  →  NSBH  (black hole swallowing a neutron star)
+            mass_1 >= 3 →  NSBH  (a heavier component at or above 3 is a black
+                                  hole; neutron stars do not reach 3-5 M☉)
             else        →  BNS   (both components are neutron stars)
         else            →  BBH   (both components are black holes)
 
@@ -281,7 +281,7 @@ def _classify_from_masses(mass_1: float | None, mass_2: float | None) -> dict:
     # Ensure mass_2 is the lighter component
     m1, m2 = max(mass_1, mass_2), min(mass_1, mass_2)
     if m2 < 3.0:
-        return {"NSBH": 1.0} if m1 > 5.0 else {"BNS": 1.0}
+        return {"NSBH": 1.0} if m1 >= 3.0 else {"BNS": 1.0}
     return {"BBH": 1.0}
 
 

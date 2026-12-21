@@ -49,6 +49,18 @@ def test_classify_none_masses():
     assert _classify_from_masses(None, None) == {}
 
 
+@pytest.mark.parametrize("m1,m2,expected", [
+    (3.66, 1.42, {"NSBH": 1.0}),
+    (3.06, 1.5, {"NSBH": 1.0}),   # GW250206_212530: NSBH candidate in GWTC-6.0
+    (3.0, 1.4, {"NSBH": 1.0}),    # heavier mass exactly 3.0
+    (2.1, 1.3, {"BNS": 1.0}),
+    (1.46, 1.27, {"BNS": 1.0}),
+    (1.4, 3.66, {"NSBH": 1.0}),   # order of the arguments does not matter
+])
+def test_classify_ns_or_black_hole_cut_is_three_solar_masses(m1, m2, expected):
+    assert _classify_from_masses(m1, m2) == expected
+
+
 def test_classify_one_mass_missing_is_empty():
     """One component mass is not enough to classify either."""
     assert _classify_from_masses(30.0, None) == {}
@@ -57,8 +69,9 @@ def test_classify_one_mass_missing_is_empty():
 
 def test_classify_masses_label_ignores_far():
     """Documents current behaviour: the label depends on masses only. The
-    GW250206_212530 shape (3.06 and 1.5, FAR 2.7 per year) is BNS."""
-    assert _classify_from_masses(3.06, 1.5) == {"BNS": 1.0}
+    GW250206_212530 shape (3.06 and 1.5, FAR 2.7 per year) gets a type
+    label from its masses alone."""
+    assert _classify_from_masses(3.06, 1.5) == {"NSBH": 1.0}
 
 
 # ---------------------------------------------------------------------------

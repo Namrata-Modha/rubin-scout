@@ -124,7 +124,7 @@ Seven tables, designed around two core entities: **Objects** (astronomical sourc
 
 **classification_probabilities** -- Full probability vector from ALeRCE's classifiers, not just the top prediction. Unique constraint on (oid, classifier_name, class_name).
 
-**gw_events** -- LIGO/Virgo gravitational wave events with classification probabilities (BNS, NSBH, BBH, Terrestrial), skymap URLs, and human descriptions.
+**gw_events** -- LIGO/Virgo gravitational wave events with one type label (BNS, NSBH or BBH) derived from the component masses, or none when the masses are not measured, skymap URLs, and human descriptions.
 
 **gw_candidates** -- Optical counterpart candidates linked to GW events via cross-matching.
 
