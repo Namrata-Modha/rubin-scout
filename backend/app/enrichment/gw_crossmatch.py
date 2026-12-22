@@ -114,9 +114,15 @@ DESCRIPTIONS = {
 # GWOSC's own catalog descriptions label GWTC-4.1 and GWTC-5.0 as "Confident
 # events from the O4a/O4b observing run" despite the shortName dropping the
 # "-confident" suffix used by older catalogs.
+#
+# GWTC-6.0 is listed on the same basis as GWTC-4.1 and GWTC-5.0: its abstract
+# (arXiv 2612.23563) uses the same p_astro >= 0.5 criterion. A catalog name is
+# only added here by a human; unrecognised GWTC names are NOT trusted
+# automatically (see _classify_significance and the WARNING in
+# fetch_gwosc_events).
 _CONFIDENT_CATALOGS = frozenset({
     "GWTC-1-confident", "GWTC-2", "GWTC-2.1-confident", "GWTC-3-confident",
-    "GWTC-4.0", "GWTC-4.1", "GWTC-5.0",
+    "GWTC-4.0", "GWTC-4.1", "GWTC-5.0", "GWTC-6.0",
 })
 # MARGINAL — official LVK sub-threshold candidate catalogs. These are real
 # LVK-published products (from the GWTC catalog papers), just below the
@@ -181,6 +187,34 @@ def _classify_significance(catalog_tag: str | None) -> str:
     return "unknown"
 
 
+# SINGLE DOCUMENTED EXCEPTION. The GWOSC flat feed this importer reads carries
+# no field that shows an event passed validation: the code and test fixtures
+# only ever see commonName, version, catalog.shortName, GPS, far,
+# luminosity_distance, mass_1_source and mass_2_source. There is no p_astro, no
+# veto flag and no validation flag, so a vetoed event cannot be detected from
+# the data.
+#
+# The GWTC-6.0 abstract (arXiv 2612.23563) lists 100 candidates with
+# p_astro >= 0.5 that were not vetoed during event validation, while our feed
+# carries 101 GWTC-6.0 rows. The extra row is the vetoed event: the veto of
+# GW250210_123213 (FAR 0.94 per year, no masses) is CONFIRMED in arXiv
+# 2612.23563, section 2.1.2. The feed itself still carries no veto field, so
+# this table is the only thing keeping that event out of "confident". Remove
+# the entry only if the feed gains a field that shows validation status.
+_SIGNIFICANCE_EXCEPTIONS: dict[tuple[str, str], str] = {
+    ("GWTC-6.0", "GW250210_123213"): "unknown",
+}
+
+
+def _significance_for_event(common_name: str, catalog_tag: str | None) -> str:
+    """Significance tier for one event: catalog tier, minus the documented
+    exception above. Catalog-level tiers alone are _classify_significance."""
+    exception = _SIGNIFICANCE_EXCEPTIONS.get((catalog_tag, common_name))
+    if exception is not None:
+        return exception
+    return _classify_significance(catalog_tag)
+
+
 def _select_ingestable_version(versions: list[dict]) -> dict:
     """Pick which version of one GWOSC event to ingest.
 
@@ -228,19 +262,26 @@ def _classify_from_masses(mass_1: float | None, mass_2: float | None) -> dict:
     3 M☉ boundary between neutron stars and black holes:
 
         mass_2 < 3:
-            mass_1 > 5  →  NSBH  (black hole swallowing a neutron star)
+            mass_1 >= 3 →  NSBH  (a heavier component at or above 3 is a black
+                                  hole; neutron stars do not reach 3-5 M☉)
             else        →  BNS   (both components are neutron stars)
         else            →  BBH   (both components are black holes)
 
     Returns a dict in the same shape as GWEvent.classification, e.g.
-    {"BBH": 1.0} so downstream code can call max(cls, key=cls.get) safely.
+    {"BBH": 1.0}. An event with no mass measurement returns an EMPTY dict:
+    "not measured" is stored as such rather than guessed as BBH. Consumers
+    must therefore handle an empty classification (get_all_events does).
+
+    NOTE: this looks at masses only. It ignores FAR, so a low-significance
+    event (FAR above 1 per year) still gets a BNS/NSBH label if its masses say
+    so. See the task-4 report for a proposed rule; nothing is enforced here.
     """
     if mass_1 is None or mass_2 is None:
-        return {"BBH": 1.0}  # safe default; most GWTC events are BBH
+        return {}
     # Ensure mass_2 is the lighter component
     m1, m2 = max(mass_1, mass_2), min(mass_1, mass_2)
     if m2 < 3.0:
-        return {"NSBH": 1.0} if m1 > 5.0 else {"BNS": 1.0}
+        return {"NSBH": 1.0} if m1 >= 3.0 else {"BNS": 1.0}
     return {"BBH": 1.0}
 
 
@@ -311,9 +352,17 @@ async def fetch_gwosc_events(payload: dict | None = None) -> list[dict]:
     result = []
     skipped = 0
     excluded_by_tag: dict[str | None, int] = {}
+    unrecognised_by_tag: dict[str | None, int] = {}
     for common_name, evt in events_by_name.items():
         catalog_tag = evt.get("catalog.shortName")
-        significance = _classify_significance(catalog_tag)
+        significance = _significance_for_event(common_name, catalog_tag)
+        # "unknown" from the exception table is deliberate and already
+        # documented; only a tag _classify_significance does not recognise is
+        # an unrecognised catalog.
+        is_unrecognised = (
+            _classify_significance(catalog_tag) == "unknown"
+            and (catalog_tag, common_name) not in _SIGNIFICANCE_EXCEPTIONS
+        )
 
         if significance == "excluded":
             excluded_by_tag[catalog_tag] = excluded_by_tag.get(catalog_tag, 0) + 1
@@ -366,6 +415,22 @@ async def fetch_gwosc_events(payload: dict | None = None) -> list[dict]:
             "classification": classification,
             "properties": properties,
         })
+        if is_unrecognised:
+            unrecognised_by_tag[catalog_tag] = unrecognised_by_tag.get(catalog_tag, 0) + 1
+
+    if unrecognised_by_tag:
+        # One WARNING per refresh, however many catalogs. These events are
+        # stored with significance "unknown" and are NOT trusted: a human has
+        # to add the catalog name to one of the tier sets above.
+        logger.warning(
+            "GWOSC returned %d event(s) from unrecognised catalog(s); stored "
+            "as significance 'unknown' and not trusted: %s",
+            sum(unrecognised_by_tag.values()),
+            ", ".join(
+                f"{tag!r}: {n} event{'s' if n != 1 else ''}"
+                for tag, n in sorted(unrecognised_by_tag.items(), key=lambda kv: str(kv[0]))
+            ),
+        )
 
     n_excluded = sum(excluded_by_tag.values())
     if n_excluded:
@@ -1025,7 +1090,9 @@ class GWCrossMatchService:
             props = evt.properties or {}
             cls = evt.classification or {}
 
-            # Determine the dominant classification
+            # Determine the dominant classification. An empty classification
+            # means no mass measurement existed to classify from (see
+            # _classify_from_masses): report that, never a guessed type.
             dominant_type = max(cls, key=cls.get) if cls else "Unknown"
 
             type_labels = {
@@ -1033,6 +1100,7 @@ class GWCrossMatchService:
                 "NSBH": "Neutron Star-Black Hole",
                 "BBH": "Binary Black Hole",
                 "Terrestrial": "False Alarm",
+                "Unknown": "Type not measured",
             }
 
             type_emoji = {

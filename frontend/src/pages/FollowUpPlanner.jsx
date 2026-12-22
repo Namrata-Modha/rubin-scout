@@ -247,12 +247,19 @@ function GWCard({ coincidences }) {
                 : "—"}
             </p>
 
-            {cls && (
+            {cls ? (
               <p className="text-[11px] text-white/30">
                 Dominant type:{" "}
                 <span className="text-white/50">{cls[0]}</span>{" "}
                 ({(cls[1] * 100).toFixed(0)}%)
               </p>
+            ) : (
+              ev.classification &&
+              typeof ev.classification === "object" && (
+                // Empty classification: no mass measurement, so no type and
+                // no percentage.
+                <p className="text-[11px] text-white/30">Type not measured</p>
+              )
             )}
 
             {ev.separation_deg != null && (

@@ -14,6 +14,7 @@ import pytest
 
 from app.api.alerts import _gw_sky_separation_deg
 from app.enrichment.gw_crossmatch import (
+    _SIGNIFICANCE_EXCEPTIONS,
     GWCrossMatchService,
     LocalizationUnavailableError,
     _classify_from_masses,
@@ -44,8 +45,33 @@ def test_classify_nsbh():
 
 
 def test_classify_none_masses():
-    """Unknown masses should default to the most common class, BBH."""
-    assert _classify_from_masses(None, None) == {"BBH": 1.0}
+    """No mass measurement -> EMPTY classification, never a guessed BBH."""
+    assert _classify_from_masses(None, None) == {}
+
+
+@pytest.mark.parametrize("m1,m2,expected", [
+    (3.66, 1.42, {"NSBH": 1.0}),
+    (3.06, 1.5, {"NSBH": 1.0}),   # GW250206_212530: NSBH candidate in GWTC-6.0
+    (3.0, 1.4, {"NSBH": 1.0}),    # heavier mass exactly 3.0
+    (2.1, 1.3, {"BNS": 1.0}),
+    (1.46, 1.27, {"BNS": 1.0}),
+    (1.4, 3.66, {"NSBH": 1.0}),   # order of the arguments does not matter
+])
+def test_classify_ns_or_black_hole_cut_is_three_solar_masses(m1, m2, expected):
+    assert _classify_from_masses(m1, m2) == expected
+
+
+def test_classify_one_mass_missing_is_empty():
+    """One component mass is not enough to classify either."""
+    assert _classify_from_masses(30.0, None) == {}
+    assert _classify_from_masses(None, 1.4) == {}
+
+
+def test_classify_masses_label_ignores_far():
+    """Documents current behaviour: the label depends on masses only. The
+    GW250206_212530 shape (3.06 and 1.5, FAR 2.7 per year) gets a type
+    label from its masses alone."""
+    assert _classify_from_masses(3.06, 1.5) == {"NSBH": 1.0}
 
 
 # ---------------------------------------------------------------------------
@@ -345,6 +371,7 @@ async def test_get_stored_candidates_missing_event_raises():
     ("GWTC-3-confident", "confident"),
     ("GWTC-4.1", "confident"),
     ("GWTC-5.0", "confident"),
+    ("GWTC-6.0", "confident"),
     ("GWTC-1-marginal", "marginal"),
     ("GWTC-2.1-marginal", "marginal"),
     ("GWTC-3-marginal", "marginal"),
@@ -1111,3 +1138,176 @@ async def test_fetch_unchanged_when_newest_version_is_acceptable(httpx_mock):
     assert len(result) == 1
     assert result[0]["properties"]["catalog"] == "GWTC-3-marginal"
     assert result[0]["properties"]["significance"] == "marginal"
+
+
+# ---------------------------------------------------------------------------
+# GWTC-6.0 significance, the documented exception, unrecognised catalogs,
+# and honest (empty) classification
+# ---------------------------------------------------------------------------
+
+def _payload(*events: dict) -> dict:
+    return {"events": {f"{e['commonName']}-v{e['version']}": e for e in events}}
+
+
+@pytest.mark.asyncio
+async def test_gwtc6_ordinary_event_is_confident_and_excepted_event_never_is(httpx_mock):
+    """An ordinary GWTC-6.0 event is "confident". The one excepted event,
+    GW250210_123213 (suspected vetoed event; identification UNCONFIRMED), must
+    never be "confident"."""
+    httpx_mock.add_response(
+        method="GET",
+        url="https://gwosc.org/eventapi/json/allevents/",
+        json=_payload(
+            _synthetic_gwosc_event("GW250101_000000", "GWTC-6.0"),
+            _synthetic_gwosc_event("GW250210_123213", "GWTC-6.0"),
+        ),
+    )
+
+    result = await fetch_gwosc_events()
+    by_id = {r["superevent_id"]: r for r in result}
+
+    assert by_id["GW250101_000000"]["properties"]["significance"] == "confident"
+    assert by_id["GW250210_123213"]["properties"]["significance"] == "unknown"
+    assert by_id["GW250210_123213"]["properties"]["significance"] != "confident"
+    # The raw catalog tag is still recorded for the excepted event.
+    assert by_id["GW250210_123213"]["properties"]["catalog"] == "GWTC-6.0"
+
+
+def test_the_exception_table_holds_exactly_one_entry():
+    """The exception is meant to stay small. Growing it needs a deliberate change."""
+    assert _SIGNIFICANCE_EXCEPTIONS == {("GWTC-6.0", "GW250210_123213"): "unknown"}
+
+
+@pytest.mark.asyncio
+async def test_same_event_name_in_another_catalog_is_not_excepted(httpx_mock):
+    """The exception is keyed on (catalog, name), so it cannot leak elsewhere."""
+    httpx_mock.add_response(
+        method="GET",
+        url="https://gwosc.org/eventapi/json/allevents/",
+        json=_payload(_synthetic_gwosc_event("GW250210_123213", "GWTC-5.0")),
+    )
+    result = await fetch_gwosc_events()
+    assert result[0]["properties"]["significance"] == "confident"
+
+
+@pytest.mark.asyncio
+async def test_unrecognised_catalog_warns_once_with_each_name_and_count(httpx_mock, caplog):
+    """A made-up catalog stays "unknown" (not auto-trusted) and one WARNING per
+    refresh names every unrecognised catalog with its event count."""
+    httpx_mock.add_response(
+        method="GET",
+        url="https://gwosc.org/eventapi/json/allevents/",
+        json=_payload(
+            _synthetic_gwosc_event("GWX-A1", "MadeUpCatalog-9.9"),
+            _synthetic_gwosc_event("GWX-A2", "MadeUpCatalog-9.9"),
+            _synthetic_gwosc_event("GWX-B1", "GWTC-99.0"),
+            _synthetic_gwosc_event("GWX-OK", "GWTC-5.0"),
+        ),
+    )
+    with caplog.at_level("WARNING", logger="app.enrichment.gw_crossmatch"):
+        result = await fetch_gwosc_events()
+
+    by_id = {r["superevent_id"]: r for r in result}
+    assert by_id["GWX-A1"]["properties"]["significance"] == "unknown"
+    assert by_id["GWX-B1"]["properties"]["significance"] == "unknown"  # not auto-trusted
+    assert by_id["GWX-OK"]["properties"]["significance"] == "confident"
+
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert "'MadeUpCatalog-9.9': 2 events" in message
+    assert "'GWTC-99.0': 1 event" in message
+    assert "GWTC-5.0" not in message
+
+
+@pytest.mark.asyncio
+async def test_no_warning_when_every_catalog_is_recognised(httpx_mock, caplog):
+    """The excepted event is "unknown" on purpose and must not trigger the
+    unrecognised-catalog warning."""
+    httpx_mock.add_response(
+        method="GET",
+        url="https://gwosc.org/eventapi/json/allevents/",
+        json=_payload(
+            _synthetic_gwosc_event("GWX-OK", "GWTC-6.0"),
+            _synthetic_gwosc_event("GW250210_123213", "GWTC-6.0"),
+        ),
+    )
+    with caplog.at_level("WARNING", logger="app.enrichment.gw_crossmatch"):
+        await fetch_gwosc_events()
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+
+
+@pytest.mark.asyncio
+async def test_event_without_masses_is_kept_with_empty_classification(httpx_mock):
+    """No mass measurement: the event is kept, classification is {} (not
+    {"BBH": 1.0}), and an event with masses keeps its label."""
+    no_masses = _synthetic_gwosc_event("GWX-NOMASS", "GWTC-6.0")
+    del no_masses["mass_1_source"], no_masses["mass_2_source"]
+    del no_masses["luminosity_distance"]
+    httpx_mock.add_response(
+        method="GET",
+        url="https://gwosc.org/eventapi/json/allevents/",
+        json=_payload(no_masses, _synthetic_gwosc_event("GWX-MASS", "GWTC-6.0")),
+    )
+
+    result = await fetch_gwosc_events()
+    by_id = {r["superevent_id"]: r for r in result}
+
+    assert by_id["GWX-NOMASS"]["classification"] == {}
+    assert by_id["GWX-NOMASS"]["properties"]["mass_1_solar"] is None
+    assert by_id["GWX-MASS"]["classification"] == {"BBH": 1.0}
+
+
+@pytest.mark.asyncio
+async def test_seed_replaces_stored_bbh_with_empty_classification():
+    """Documents what the weekly refresh does to an existing row: an empty
+    classification OVERWRITES a stored {"BBH": 1.0}."""
+    svc = GWCrossMatchService()
+    existing = GWEvent(
+        superevent_id="GWX-NOMASS",
+        event_time=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        far=1.0,
+        classification={"BBH": 1.0},
+        properties={"significance": "unknown", "catalog": "GWTC-6.0"},
+    )
+    incoming = {
+        "superevent_id": "GWX-NOMASS",
+        "event_time": datetime(2025, 1, 1, tzinfo=timezone.utc),
+        "far": 1.0,
+        "classification": {},
+        "properties": {"significance": "confident", "catalog": "GWTC-6.0",
+                       "mass_1_solar": None},
+    }
+    session = AsyncMock()
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = existing
+    session.execute = AsyncMock(return_value=result)
+
+    from unittest.mock import patch
+    with patch("app.enrichment.gw_crossmatch.fetch_gwosc_events",
+               AsyncMock(return_value=[incoming])):
+        await svc.seed_gw_events(session)
+
+    assert existing.classification == {}
+    assert existing.properties["significance"] == "confident"
+
+
+@pytest.mark.asyncio
+async def test_get_all_events_reports_type_not_measured_for_empty_classification():
+    svc = GWCrossMatchService()
+    evt = GWEvent(
+        superevent_id="GWX-NOMASS",
+        event_time=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        classification={},
+        properties={"significance": "confident", "catalog": "GWTC-6.0"},
+    )
+    session = AsyncMock()
+    session.execute = AsyncMock(
+        side_effect=[_count_result(1), _events_result([evt]), _empty_candidates_result()]
+    )
+
+    output, _ = await svc.get_all_events(session)
+
+    assert output[0]["classification"] == {}
+    assert output[0]["type"] == "Type not measured"
+    assert output[0]["type_key"] == "Unknown"
