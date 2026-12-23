@@ -28,7 +28,7 @@ How Rubin Scout processes astronomical data, what cross-matching it performs, an
 
 ## What Rubin Scout Is (and Isn't)
 
-Rubin Scout is a **downstream visualization and cross-matching tool**. It does not classify alerts, run photometric pipelines, or process raw telescope data. It consumes transient discoveries from the IAU Transient Name Server (TNS), enriches them with machine learning classifications from ALeRCE, cross-matches them with astronomical catalogs, and provides gravitational wave counterpart search functionality.
+Rubin Scout is a **downstream visualization and cross-matching tool**. It does not classify alerts, run photometric pipelines, or process raw telescope data. It consumes transient discoveries from the IAU Transient Name Server (TNS), enriches them with machine learning classifications from ALeRCE, cross-matches them with astronomical catalogs, and lists gravitational wave events. It does not yet match gravitational wave events to positions on the sky.
 
 Think of it as the layer between "a telescope detected something" and "a human understands what it means and can decide what to observe next."
 
@@ -87,18 +87,20 @@ This score is stored for all detections and can be used for quality filtering, t
 
 ## Gravitational Wave Cross-Matching
 
-This is Rubin Scout's unique scientific feature and its primary research contribution.
+**Not active yet.** No GW event in Rubin Scout carries a sky position, so no spatial matching between GW events and transients takes place. This section describes the search that will apply once skymaps are ingested. Fast radio bursts are not matched against GW events either, by time or by position.
 
-**How it works:** When a user selects a GW event, the system queries the database for optical transients that fall within the event's credible sky region and a configurable time window.
+**Follow-up planner:** the planner lists GW events from the 30 days before an observation. An event with no sky position is shown as "sky position not compared" and does not affect the recommendation.
 
-**Spatial matching:** For well-localized events (like GW170817 with 28 deg² at 90% credibility), the system approximates the credible region as a circle with radius r = sqrt(area_90 / π) and uses PostGIS ST_DWithin for efficient spatial queries from the skymap centroid.
+**How it will work:** For a chosen GW event, the system queries the database for optical transients that fall within the event's credible sky region and a configurable time window.
+
+**Spatial matching:** For well-localized events (GW170817, for example, had 28 deg² at 90% credibility), the system approximates the credible region as a circle with radius r = sqrt(area_90 / π) and uses PostGIS ST_DWithin for efficient spatial queries from the skymap centroid.
 
 **Time window:** Searches from 7 days before the GW event (to catch pre-existing transients that might be coincident) to 30 days after (configurable up to 365 days). The time window accounts for both:
 - Pre-cursors (some models predict optical emission before merger)
 - Post-merger emission (kilonova, afterglow, late-time components)
 
 **Limitations of the current approach:**
-- **No skymaps ingested yet:** no GW event currently carries a sky position or credible area, so the "Search for optical counterparts" button returns HTTP 422 for every event. The method described here applies once skymap ingestion lands (see `docs/gw-skymaps.md`).
+- **No skymaps ingested yet:** no GW event currently carries a sky position or credible area, so the "Search for optical counterparts" button is disabled and its API endpoint returns HTTP 422 for every event. The method described here applies once skymap ingestion lands (see `docs/gw-skymaps.md`).
 - **Circular approximation:** Uses skymap centroid + circular radius rather than the full HEALPix probability map. This simplification works well for compact skymaps (GW170817) but is less accurate for large, irregular, or multi-modal distributions.
 - **No luminosity distance filtering:** Does not incorporate the GW posterior on luminosity distance. A future version could filter candidates by comparing host galaxy redshift to the GW distance estimate.
 - **Uniform probability assumption:** All candidates within the credible region are treated equally; the actual probability density within the region is not used for ranking.
@@ -144,6 +146,8 @@ For each ingested object, Rubin Scout queries SIMBAD within 5 arcseconds. This i
 **Which object is stored:** SIMBAD returns every object inside the 5-arcsecond cone in no particular order. Rubin Scout computes the angular separation from the transient to each one and stores the nearest, with that real separation. Matches made before this was fixed stored a placeholder separation of 0.0 arcseconds; those rows have not been backfilled, so a 0.0 on an older match means "unknown", not "exactly coincident". If SIMBAD returns no usable position for a match, the separation is left empty rather than invented.
 
 **Which SIMBAD:** queries go to `simbad.cds.unistra.fr` first and fall back to the mirror `simbad.harvard.edu` (configurable with `SIMBAD_SERVER`). As of 2026-11, the Render deployment cannot reach CDS, so it should use the Harvard mirror. Both serve the same catalog.
+
+**When SIMBAD does not answer:** the follow-up planner says "SIMBAD unavailable, not checked". That is different from "no match", which means SIMBAD was asked and has nothing at that position.
 
 **What the match distance means:** 5 arcseconds is a generous radius for point-source matching at ZTF's ~2 arcsecond resolution. In crowded fields (galactic plane, dense clusters), spurious matches are possible; the nearest object is not necessarily the physical counterpart. The match distance is stored and displayed, allowing users to assess the quality of the association.
 
@@ -194,7 +198,7 @@ The raw data (RA/Dec, MJD, magnitude, classifier probabilities) is always availa
 
 2. **SIMBAD matching is positional only.** A 5-arcsecond match means "there's a known object near this position," not necessarily a physical association. Users should verify plausible associations using the match distance and object types. Only the nearest object is stored, and older matches carry a placeholder 0.0 separation (see above).
 
-3. **GW cross-matching is approximate.** The circular skymap approximation and uniform probability assumption are simplifications of the real probability distribution. See the GW section above for detailed limitations.
+3. **GW cross-matching is not active, and will be approximate.** It needs skymaps, which are not ingested yet. The circular skymap approximation and uniform probability assumption are simplifications of the real probability distribution. See the GW section above for detailed limitations.
 
 4. **Light curves are stored as-is.** No host-galaxy subtraction, extinction correction, or photometric recalibration is applied. These are tasks for dedicated photometry pipelines, not downstream visualization tools.
 
@@ -217,4 +221,4 @@ If you use Rubin Scout in published work, please cite:
 
 Rubin Scout itself is open-source software (MIT License) and can be cited via its GitHub repository: https://github.com/Namrata-Modha/rubin-scout
 
-If you use the gravitational wave cross-matching functionality in published research, please acknowledge: "Gravitational wave counterpart search performed using Rubin Scout (github.com/Namrata-Modha/rubin-scout)."
+Once gravitational wave cross-matching is active, if you use it in published research, please acknowledge: "Gravitational wave counterpart search performed using Rubin Scout (github.com/Namrata-Modha/rubin-scout)."

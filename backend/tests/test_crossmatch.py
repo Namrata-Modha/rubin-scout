@@ -432,7 +432,7 @@ async def test_enrich_object_reports_an_unavailable_host_as_a_failed_call():
     session.execute.assert_not_called()
 
 
-def test_the_legacy_single_call_helper_falls_through_to_the_mirror():
+def test_the_single_call_helper_falls_through_to_the_mirror():
     svc = EnrichmentService()
     hit = {"name": "M31", "otype": "Galaxy", "distance_arcsec": 1.0}
 
@@ -444,8 +444,29 @@ def test_the_legacy_single_call_helper_falls_through_to_the_mirror():
     svc._query_simbad_host = fake
     assert svc._query_simbad(1.0, 2.0) == hit
 
-    svc._query_simbad_host = MagicMock(side_effect=xm.SimbadUnavailable("down"))
+
+@pytest.mark.parametrize("first", [None, xm.SimbadUnavailable("down")], ids=["primary", "mirror"])
+def test_the_single_call_helper_returns_none_only_for_no_match(first):
+    svc = EnrichmentService()
+    svc._query_simbad_host = MagicMock(side_effect=[first, None])
     assert svc._query_simbad(1.0, 2.0) is None
+
+
+def test_the_single_call_helper_raises_when_every_host_is_down():
+    svc = EnrichmentService()
+    svc._query_simbad_host = MagicMock(side_effect=xm.SimbadUnavailable("down"))
+    with pytest.raises(xm.SimbadUnavailable):
+        svc._query_simbad(1.0, 2.0)
+    assert svc._query_simbad_host.call_count == 2
+
+
+@pytest.mark.parametrize("second", [None, xm.SimbadUnavailable("down")], ids=["empty", "down"])
+def test_unreadable_rows_are_not_reported_as_no_match(second):
+    """The first host had rows, so an empty mirror does not settle it."""
+    svc = EnrichmentService()
+    svc._query_simbad_host = MagicMock(side_effect=[xm.SimbadUnreadable("bad rows"), second])
+    with pytest.raises(xm.SimbadUnreadable):
+        svc._query_simbad(1.0, 2.0)
 
 
 # --- the real socket timeout --------------------------------------------------

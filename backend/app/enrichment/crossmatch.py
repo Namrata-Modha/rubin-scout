@@ -419,17 +419,34 @@ class EnrichmentService:
         return True
 
     def _query_simbad(self, ra: float, dec: float, radius_arcsec: float = 5.0) -> Optional[dict]:
-        """Query SIMBAD, trying each host in turn. None if no match or no host answers.
+        """Query SIMBAD, trying each host in turn. None means "no match", only.
 
         The synchronous entry point for callers outside the batch step (the
-        object-lookup API), which want a plain answer and no host bookkeeping.
+        follow-up planner API), which want a plain answer and no host
+        bookkeeping.
+
+        Raises:
+            SimbadUnavailable: no host gave a usable answer, so nothing is
+                known about this position. SimbadUnreadable if a host returned
+                rows that could not be read and no other host had a match: an
+                empty answer from the mirror does not count then, as in
+                enrich_batch.
         """
+        unreadable: Optional[SimbadUnreadable] = None
+        last_failure: Optional[SimbadUnavailable] = None
         for host in self._simbad_hosts():
             try:
-                return self._query_simbad_host(host, ra, dec, radius_arcsec)
+                match = self._query_simbad_host(host, ra, dec, radius_arcsec)
             except SimbadUnavailable as e:
                 logger.warning(f"SIMBAD host {host} unavailable: {e}")
-        return None
+                last_failure = e
+                if isinstance(e, SimbadUnreadable):
+                    unreadable = e
+                continue
+            if match is None and unreadable is not None:
+                break
+            return match
+        raise unreadable or last_failure or SimbadUnavailable("no SIMBAD host configured")
 
     def _query_simbad_host(
         self, host: str, ra: float, dec: float, radius_arcsec: float = 5.0

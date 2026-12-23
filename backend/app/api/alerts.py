@@ -32,7 +32,7 @@ iers.conf.auto_download = False
 iers.conf.auto_max_age = None
 
 from app.database import get_db  # noqa: E402
-from app.enrichment.crossmatch import EnrichmentService  # noqa: E402
+from app.enrichment.crossmatch import EnrichmentService, SimbadUnavailable  # noqa: E402
 from app.models.models import ClassificationProbability, Detection, GWEvent, Object  # noqa: E402
 from app.security import limiter  # noqa: E402
 from app.utils.constellations import add_constellation  # noqa: E402
@@ -383,6 +383,10 @@ _KNOWN_STABLE_TYPES = {
 }
 
 
+SIMBAD_UNAVAILABLE_MESSAGE = "SIMBAD unavailable, not checked"
+GW_NOT_COMPARED_NOTE = "happened in the previous 30 days; sky position not compared"
+
+
 def _mjd_to_datetime(mjd: float) -> datetime:
     """Convert Modified Julian Date to a timezone-aware UTC datetime."""
     return _MJD_EPOCH + timedelta(days=mjd)
@@ -402,14 +406,82 @@ def _gw_sky_separation_deg(ra1: float, dec1: float, ra2: float, dec2: float) -> 
     return math.degrees(math.acos(max(-1.0, min(1.0, cos_sep))))
 
 
+def _match_gw_events(
+    ra: float, dec: float, events: list[GWEvent]
+) -> tuple[list[dict], list[dict]]:
+    """
+    Split GW events from the time window by what is known about their position.
+
+    Returns:
+        (coincidences, not_compared). Coincidences are events whose sky region
+        was compared with (ra, dec) and contains it. not_compared holds events
+        with no usable sky region: they share the time window and nothing else.
+        Events compared and found elsewhere on the sky are in neither list.
+    """
+    coincidences = []
+    not_compared = []
+    for gw in events:
+        props = gw.properties or {}
+        ra_center = props.get("ra_center")
+        dec_center = props.get("dec_center")
+        area_90 = props.get("area_90_deg2")
+        summary = {
+            "superevent_id": gw.superevent_id,
+            "event_time": gw.event_time.isoformat() if gw.event_time else None,
+            "far": gw.far,
+            "classification": gw.classification or {},
+        }
+
+        if ra_center is None or dec_center is None or not area_90:
+            not_compared.append({**summary, "note": GW_NOT_COMPARED_NOTE})
+            continue
+
+        # Approximate 90% credible region as a disk of equivalent area
+        credible_radius_deg = math.sqrt(float(area_90) / math.pi)
+        separation_deg = _gw_sky_separation_deg(ra, dec, float(ra_center), float(dec_center))
+        if separation_deg <= credible_radius_deg:
+            coincidences.append({
+                **summary,
+                "separation_deg": round(separation_deg, 2),
+                "credible_radius_deg": round(credible_radius_deg, 2),
+                "localized": True,
+            })
+    return coincidences, not_compared
+
+
 def _build_recommendation(
     ztf_history: list[dict],
     simbad: Optional[dict],
     gw_coincidence: list[dict],
     visibility: dict,
+    *,
+    simbad_checked: bool,
 ) -> tuple[str, str]:
     """
     Derive a recommendation code and plain-English reason.
+
+    gw_coincidence must hold only events whose sky position was compared and
+    matched. simbad_checked is False when no SIMBAD host answered; simbad=None
+    then says nothing about a counterpart, and the reason says so.
+
+    Returns:
+        (recommendation, recommendation_reason)
+    """
+    code, reason = _recommend(ztf_history, simbad, gw_coincidence, visibility, simbad_checked)
+    if not simbad_checked:
+        reason = f"{reason} {SIMBAD_UNAVAILABLE_MESSAGE}."
+    return code, reason
+
+
+def _recommend(
+    ztf_history: list[dict],
+    simbad: Optional[dict],
+    gw_coincidence: list[dict],
+    visibility: dict,
+    simbad_checked: bool,
+) -> tuple[str, str]:
+    """
+    The recommendation rules. Call _build_recommendation instead.
 
     Returns:
         (recommendation, recommendation_reason)
@@ -468,6 +540,13 @@ def _build_recommendation(
         )
 
     # --- NEEDS_MORE_DATA ---
+    if not ztf_history and not simbad_checked:
+        return (
+            "NEEDS_MORE_DATA",
+            "No ZTF history within the search radius, and whether the position has a "
+            "catalogued counterpart is unknown. Run the query again later.",
+        )
+
     if not ztf_history and not simbad:
         return (
             "NEEDS_MORE_DATA",
@@ -512,8 +591,17 @@ async def ilmt_followup(
     ILMT follow-up planning for a sky position observed at a given epoch.
 
     Returns ZTF transient history, SIMBAD cross-match, gravitational wave
-    coincidences, visibility for the requested observatory tonight, and a
-    follow-up recommendation for the ARIES/ILMT team.
+    events from the previous 30 days, visibility for the requested observatory
+    tonight, and a follow-up recommendation for the ARIES/ILMT team.
+
+    simbad_status is "match", "no_match" or "unavailable". When no SIMBAD host
+    answers, simbad is null, simbad_status is "unavailable" and simbad_message
+    says it was not checked.
+
+    gw_coincidence lists only events whose sky region was compared with this
+    position and contains it. gw_not_compared lists events in the same time
+    window that have no sky position to compare; they never affect the
+    recommendation. No ingested GW event carries a sky position yet.
 
     The observatory defaults to Devasthal (ARIES/ILMT). Pass observatory_key
     to use a different preset from /api/observatories, or observatory_key=custom
@@ -588,9 +676,15 @@ async def ilmt_followup(
     # ------------------------------------------------------------------
     enrichment = EnrichmentService()
 
-    simbad_task = asyncio.to_thread(
-        enrichment._query_simbad, ra, dec, max(radius_arcsec, 10.0)
-    )
+    async def query_simbad() -> tuple[Optional[dict], bool]:
+        """(match or None, whether SIMBAD answered)."""
+        try:
+            return await asyncio.to_thread(
+                enrichment._query_simbad, ra, dec, max(radius_arcsec, 10.0)
+            ), True
+        except SimbadUnavailable:
+            return None, False  # each host's failure is already logged
+
     visibility_task = asyncio.to_thread(
         _compute_visibility,
         ra, dec,
@@ -598,7 +692,9 @@ async def ilmt_followup(
         None,  # tonight
     )
 
-    simbad_raw, vis_full = await asyncio.gather(simbad_task, visibility_task)
+    (simbad_raw, simbad_checked), vis_full = await asyncio.gather(
+        query_simbad(), visibility_task
+    )
 
     # Reformat SIMBAD result
     simbad = None
@@ -608,6 +704,10 @@ async def ilmt_followup(
             "type": simbad_raw.get("otype"),
             "distance_arcsec": simbad_raw.get("distance_arcsec"),
         }
+    if not simbad_checked:
+        simbad_status = "unavailable"
+    else:
+        simbad_status = "match" if simbad else "no_match"
 
     # Strip the verbose hourly array from visibility — callers only need the summary
     visibility_devasthal = {
@@ -621,7 +721,7 @@ async def ilmt_followup(
     }
 
     # ------------------------------------------------------------------
-    # 3. GW coincidence — events within 30 days before the query epoch
+    # 3. GW events within 30 days before the query epoch
     # ------------------------------------------------------------------
     gw_window_start = query_dt - timedelta(days=30)
     gw_result = await db.execute(
@@ -630,44 +730,14 @@ async def ilmt_followup(
             GWEvent.event_time <= query_dt,
         )
     )
-    gw_events_nearby = gw_result.scalars().all()
-
-    gw_coincidence = []
-    for gw in gw_events_nearby:
-        props = gw.properties or {}
-        ra_center = props.get("ra_center")
-        dec_center = props.get("dec_center")
-        area_90 = props.get("area_90_deg2")
-
-        within_region = False
-        separation_deg = None
-        credible_radius_deg = None
-
-        if ra_center is not None and dec_center is not None and area_90:
-            # Approximate 90% credible region as a disk of equivalent area
-            credible_radius_deg = math.sqrt(float(area_90) / math.pi)
-            separation_deg = _gw_sky_separation_deg(ra, dec, float(ra_center), float(dec_center))
-            within_region = separation_deg <= credible_radius_deg
-        else:
-            # No skymap — include all temporally coincident events flagged as unlocalized
-            within_region = True
-
-        if within_region:
-            gw_coincidence.append({
-                "superevent_id": gw.superevent_id,
-                "event_time": gw.event_time.isoformat() if gw.event_time else None,
-                "far": gw.far,
-                "classification": gw.classification or {},
-                "separation_deg": round(separation_deg, 2) if separation_deg is not None else None,
-                "credible_radius_deg": round(credible_radius_deg, 2) if credible_radius_deg is not None else None,
-                "localized": ra_center is not None,
-            })
+    gw_coincidence, gw_not_compared = _match_gw_events(ra, dec, gw_result.scalars().all())
 
     # ------------------------------------------------------------------
     # 5. Recommendation engine
     # ------------------------------------------------------------------
     recommendation, recommendation_reason = _build_recommendation(
-        ztf_history, simbad, gw_coincidence, visibility_devasthal
+        ztf_history, simbad, gw_coincidence, visibility_devasthal,
+        simbad_checked=simbad_checked,
     )
 
     return {
@@ -679,7 +749,10 @@ async def ilmt_followup(
         },
         "ztf_history": add_constellation(ztf_history),
         "simbad": simbad,
+        "simbad_status": simbad_status,
+        "simbad_message": None if simbad_checked else SIMBAD_UNAVAILABLE_MESSAGE,
         "gw_coincidence": gw_coincidence,
+        "gw_not_compared": gw_not_compared,
         "visibility_devasthal": visibility_devasthal,
         "recommendation": recommendation,
         "recommendation_reason": recommendation_reason,

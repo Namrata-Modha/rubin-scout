@@ -51,6 +51,8 @@ indexes); storage is bounded by stripping heavy payload blobs, not by deleting r
 **Gravitational wave counterpart search**  
 All public LIGO/Virgo/KAGRA events from GWTC (GWOSC) are ingested automatically, and the counterpart-search infrastructure — a PostGIS `ST_DWithin` query that finds optical transients within a skymap's credible region and persists them as candidates — is in place. However, sky-localization ingestion (parsing per-event skymaps into each event's centre and 90% area) is **not yet implemented**, so no ingested event currently carries localization. Until it lands, `POST /api/gw/events/{id}/crossmatch` returns **HTTP 422** (localization unavailable) rather than a spatially unfiltered candidate list. `GET /api/gw/events/{id}/candidates` reads any previously computed candidates.
 
+The same gap applies to the follow-up planner (`GET /api/ilmt/followup`): it lists GW events from the 30 days before the observation, but with no sky position to compare they are returned separately, in `gw_not_compared`, and do not affect the recommendation. Fast radio bursts are not matched against GW events, by time or by position.
+
 **Observatory visibility planning**  
 `GET /api/alerts/{oid}/visibility` computes an hourly altitude curve, astronomical dark window (sun < −18°), moon separation, and observable flag (target > 30° for ≥1 hr during dark time) for any observer location. Built-in presets:
 
@@ -72,11 +74,11 @@ GET /api/alerts/recent          Paginated alert list with filters
 GET /api/alerts/{oid}           Full object detail + light curve + probabilities
 GET /api/alerts/{oid}/visibility Observatory visibility computation
 GET /api/alerts/conesearch/query PostGIS cone search (ra, dec, radius_arcsec)
-GET /api/ilmt/followup          ILMT follow-up planner (ZTF history, SIMBAD, GW coincidence, observatory visibility, recommendation)
+GET /api/ilmt/followup          ILMT follow-up planner (ZTF history, SIMBAD, GW events from the previous 30 days, observatory visibility, recommendation)
 GET /api/observatories          Observatory preset list
 GET /api/gw/events              All GW events with candidate counts
 GET /api/gw/stats               Ingested GW event counts by significance tier
-POST /api/gw/events/{id}/crossmatch  Run GW-optical counterpart search
+POST /api/gw/events/{id}/crossmatch  GW-optical counterpart search (returns 422 until sky maps are ingested)
 GET /api/gw/events/{id}/candidates   Read stored counterpart candidates
 POST /api/ingest/chime/trigger  Manually trigger CHIME/FRB catalog ingestion (idempotent)
 GET /api/health/ping            Keep-alive / uptime check
@@ -150,7 +152,7 @@ rubin-scout/
 ├── backend/app/
 │   ├── api/             Route handlers (alerts, GW, images, subscriptions)
 │   ├── ingestion/       TNS, ALeRCE, CHIME/FRB, Fink/ZTF ingestors + scheduler
-│   ├── enrichment/      SIMBAD cross-matching, GW counterpart search
+│   ├── enrichment/      SIMBAD cross-matching, GW event ingestion, GW counterpart search (needs sky maps)
 │   ├── utils/           Observatory presets
 │   ├── models/          SQLAlchemy ORM
 │   └── validation.py    Input validation, OID patterns, classification allowlist

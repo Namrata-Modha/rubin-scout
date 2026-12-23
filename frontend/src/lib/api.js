@@ -139,7 +139,9 @@ export async function getVisibility(oid, { lat, lon, elevation = 0, date = null 
 
 /**
  * ILMT follow-up planner — returns ZTF history, SIMBAD cross-match, GW
- * coincidences, observatory visibility, and a follow-up recommendation.
+ * events from the previous 30 days (position-matched ones separate from those
+ * with no position to compare), observatory visibility, and a recommendation.
+ * simbad_status is "match", "no_match" or "unavailable" (not checked).
  *
  * @param {object} opts
  * @param {number} opts.ra - Right Ascension in degrees

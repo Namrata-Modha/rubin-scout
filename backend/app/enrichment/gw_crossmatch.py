@@ -1,15 +1,13 @@
 """
 Gravitational Wave Cross-Matching Service.
 
-When LIGO/Virgo/KAGRA detect a gravitational wave event, this service
-finds optical transient candidates in our database that fall within
-the GW skymap's credible region.
+Ingests LIGO/Virgo/KAGRA events from GWOSC, and holds the search for optical
+transients inside an event's credible region (approximated as a circle, no
+healpy dependency).
 
-This is THE unique feature of Rubin Scout. No other downstream broker
-tool does this automatically for curious humans.
-
-Works on Windows (no healpy dependency). Uses astropy_healpix or
-falls back to angular distance matching.
+The search cannot run on real data yet: no skymaps are ingested, so no event
+has a sky position and cross_match_event raises LocalizationUnavailableError.
+See docs/gw-skymaps.md.
 """
 
 import logging

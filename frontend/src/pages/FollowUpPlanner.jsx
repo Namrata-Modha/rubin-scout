@@ -2,8 +2,9 @@
  * Transient Follow-Up Planner (/followup)
  *
  * Gives the ARIES / ILMT team everything needed to triage a sky position:
- * ZTF transient history, SIMBAD cross-match, GW coincidences, and
- * observatory visibility for tonight — all via GET /api/ilmt/followup.
+ * ZTF transient history, SIMBAD cross-match, GW events from the previous 30
+ * days, and observatory visibility for tonight — all via
+ * GET /api/ilmt/followup.
  */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Target, Search, Eye, EyeOff, Moon, ExternalLink, Copy, Check } from "lucide-react";
@@ -163,8 +164,16 @@ function ZTFCard({ history }) {
   );
 }
 
-function SimbadCard({ simbad }) {
+function SimbadCard({ simbad, status, message }) {
   if (!simbad || !simbad.name) {
+    // Only an explicit "no_match" means SIMBAD was asked and had nothing.
+    if (status !== "no_match") {
+      return (
+        <p className="text-sm text-orange-300/80">
+          {message || "SIMBAD unavailable, not checked"}
+        </p>
+      );
+    }
     return (
       <p className="text-sm text-white/40">
         No known catalog object within search radius.
@@ -207,70 +216,84 @@ function SimbadCard({ simbad }) {
   );
 }
 
-function GWCard({ coincidences }) {
-  if (!coincidences || coincidences.length === 0) {
-    return (
-      <p className="text-sm text-white/40">
-        No coincident GW events in the 30 days preceding this observation.
-      </p>
-    );
-  }
+function GWEventRow({ ev, matched }) {
+  // Pick the dominant classification type by probability
+  const cls =
+    ev.classification && typeof ev.classification === "object"
+      ? Object.entries(ev.classification).sort((a, b) => b[1] - a[1])[0]
+      : null;
 
   return (
-    <div className="space-y-3">
-      {coincidences.map((ev) => {
-        // Pick the dominant classification type by probability
-        const cls =
-          ev.classification && typeof ev.classification === "object"
-            ? Object.entries(ev.classification).sort((a, b) => b[1] - a[1])[0]
-            : null;
+    <div className="pb-3 border-b border-white/[0.05] last:border-0 last:pb-0 space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-mono text-white/80">{ev.superevent_id}</span>
+        {matched ? (
+          <Tag color="purple" label="position matched" />
+        ) : (
+          <Tag color="gray" label="not compared" />
+        )}
+      </div>
 
-        return (
-          <div
-            key={ev.superevent_id}
-            className="pb-3 border-b border-white/[0.05] last:border-0 last:pb-0 space-y-1"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-mono text-white/80">
-                {ev.superevent_id}
-              </span>
-              {ev.localized ? (
-                <Tag color="purple" label="localized" />
-              ) : (
-                <Tag color="gray" label="unlocalized" />
-              )}
-            </div>
+      <p className="text-[11px] text-white/35">
+        {ev.event_time ? new Date(ev.event_time).toUTCString().slice(0, 25) : "—"}
+      </p>
 
-            <p className="text-[11px] text-white/35">
-              {ev.event_time
-                ? new Date(ev.event_time).toUTCString().slice(0, 25)
-                : "—"}
-            </p>
+      {cls ? (
+        <p className="text-[11px] text-white/30">
+          Dominant type: <span className="text-white/50">{cls[0]}</span>{" "}
+          ({(cls[1] * 100).toFixed(0)}%)
+        </p>
+      ) : (
+        ev.classification &&
+        typeof ev.classification === "object" && (
+          // Empty classification: no mass measurement, so no type and
+          // no percentage.
+          <p className="text-[11px] text-white/30">Type not measured</p>
+        )
+      )}
 
-            {cls ? (
-              <p className="text-[11px] text-white/30">
-                Dominant type:{" "}
-                <span className="text-white/50">{cls[0]}</span>{" "}
-                ({(cls[1] * 100).toFixed(0)}%)
-              </p>
-            ) : (
-              ev.classification &&
-              typeof ev.classification === "object" && (
-                // Empty classification: no mass measurement, so no type and
-                // no percentage.
-                <p className="text-[11px] text-white/30">Type not measured</p>
-              )
-            )}
+      {ev.separation_deg != null && (
+        <p className="text-[11px] text-white/25">
+          {ev.separation_deg}° from centroid &mdash; 90% region radius:{" "}
+          {ev.credible_radius_deg}°
+        </p>
+      )}
 
-            {ev.separation_deg != null && (
-              <p className="text-[11px] text-white/25">
-                {ev.separation_deg}° from centroid &mdash; 90% region radius:{" "}
-                {ev.credible_radius_deg}°
-              </p>
-            )}
-          </div>
-        );
-      })}
+      {ev.note && <p className="text-[11px] text-white/40">{ev.note}</p>}
+    </div>
+  );
+}
+
+function GWCard({ coincidences, notCompared }) {
+  const matched = coincidences ?? [];
+  const unchecked = notCompared ?? [];
+
+  return (
+    <div className="space-y-4">
+      {matched.length > 0 ? (
+        <div className="space-y-3">
+          {matched.map((ev) => (
+            <GWEventRow key={ev.superevent_id} ev={ev} matched />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-white/40">
+          No GW event in the 30 days before this observation has a known sky
+          region containing this position.
+        </p>
+      )}
+
+      {unchecked.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-[11px] text-white/40 leading-relaxed">
+            Same time window only. These events have no sky map in Rubin Scout,
+            so they are not used in the recommendation.
+          </p>
+          {unchecked.map((ev) => (
+            <GWEventRow key={ev.superevent_id} ev={ev} matched={false} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -448,9 +471,10 @@ export default function FollowUpPlanner() {
             Transient Follow-Up Planner
           </h1>
           <p className="text-sm text-white/40 mt-0.5 leading-relaxed">
-            ARIES / ILMT observing decision support &mdash; cross-matches a sky
-            position against ZTF transient history, SIMBAD, and LIGO/Virgo/KAGRA
-            events, then gives a go/no-go recommendation for tonight.
+            ARIES / ILMT observing decision support &mdash; checks a sky position
+            against ZTF transient history and SIMBAD, lists LIGO/Virgo/KAGRA
+            events from the previous 30 days, then gives a go/no-go
+            recommendation for tonight.
           </p>
         </div>
       </div>
@@ -670,19 +694,26 @@ export default function FollowUpPlanner() {
                 <span>📚</span>
                 SIMBAD Cross-match
               </h3>
-              <SimbadCard simbad={result.simbad} />
+              <SimbadCard
+                simbad={result.simbad}
+                status={result.simbad_status}
+                message={result.simbad_message}
+              />
             </div>
 
-            {/* GW Coincidence */}
+            {/* GW events */}
             <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-5">
               <h3 className="text-[11px] font-medium text-white/40 uppercase tracking-wider mb-4 flex items-center gap-2">
                 <span>🌊</span>
-                GW Coincidence
+                GW Events
                 <span className="ml-auto text-white/20 normal-case font-normal">
-                  ±30 days
+                  previous 30 days
                 </span>
               </h3>
-              <GWCard coincidences={result.gw_coincidence} />
+              <GWCard
+                coincidences={result.gw_coincidence}
+                notCompared={result.gw_not_compared}
+              />
             </div>
 
             {/* Observatory Visibility */}
