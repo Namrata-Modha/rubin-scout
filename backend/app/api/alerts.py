@@ -33,7 +33,11 @@ iers.conf.auto_download = False
 iers.conf.auto_max_age = None
 
 from app.database import get_db  # noqa: E402
-from app.enrichment.crossmatch import EnrichmentService, SimbadUnavailable  # noqa: E402
+from app.enrichment.crossmatch import (  # noqa: E402
+    EnrichmentService,
+    SimbadAnswer,
+    SimbadUnavailable,
+)
 from app.models.models import ClassificationProbability, Detection, GWEvent, Object  # noqa: E402
 from app.security import limiter  # noqa: E402
 from app.utils.constellations import add_constellation  # noqa: E402
@@ -520,7 +524,8 @@ async def ilmt_followup(
 
     simbad_status is "match", "no_match" or "unavailable". When no SIMBAD host
     answers, simbad is null, simbad_status is "unavailable" and simbad_message
-    says it was not checked.
+    says it was not checked. simbad_host is the host that answered, and type is
+    null when SIMBAD gives none.
 
     gw_coincidence lists only events whose sky region was compared with this
     position and contains it. gw_not_compared lists events in the same time
@@ -612,16 +617,11 @@ async def ilmt_followup(
     # ------------------------------------------------------------------
     # 2 & 4. SIMBAD cross-match + visibility — run concurrently
     # ------------------------------------------------------------------
-    enrichment = EnrichmentService()
-
-    async def query_simbad() -> tuple[Optional[dict], bool]:
-        """(match or None, whether SIMBAD answered)."""
+    async def query_simbad() -> Optional[SimbadAnswer]:
         try:
-            return await asyncio.to_thread(
-                enrichment._query_simbad, ra, dec, max(radius_arcsec, 10.0)
-            ), True
+            return await EnrichmentService()._query_simbad(ra, dec, max(radius_arcsec, 10.0))
         except SimbadUnavailable:
-            return None, False  # each host's failure is already logged
+            return None  # each host's failure is already logged
 
     visibility_task = asyncio.to_thread(
         _compute_visibility,
@@ -630,22 +630,22 @@ async def ilmt_followup(
         None,  # the night in progress, otherwise the next
     )
 
-    (simbad_raw, simbad_checked), vis_full = await asyncio.gather(
+    simbad_answer, vis_full = await asyncio.gather(
         query_simbad(), visibility_task
     )
 
-    # Reformat SIMBAD result
     simbad = None
-    if simbad_raw:
-        simbad = {
-            "name": simbad_raw.get("name"),
-            "type": simbad_raw.get("otype"),
-            "distance_arcsec": simbad_raw.get("distance_arcsec"),
-        }
-    if not simbad_checked:
+    if simbad_answer is None:
         simbad_status = "unavailable"
+    elif simbad_answer.match is None:
+        simbad_status = "no_match"
     else:
-        simbad_status = "match" if simbad else "no_match"
+        simbad_status = "match"
+        simbad = {
+            "name": simbad_answer.match["name"],
+            "type": simbad_answer.match["otype"],
+            "distance_arcsec": simbad_answer.match["distance_arcsec"],
+        }
 
     # Strip the verbose hourly array from visibility — callers only need the summary
     visibility = {
@@ -681,7 +681,8 @@ async def ilmt_followup(
         "database_matches": add_constellation(database_matches),
         "simbad": simbad,
         "simbad_status": simbad_status,
-        "simbad_message": None if simbad_checked else SIMBAD_UNAVAILABLE_MESSAGE,
+        "simbad_message": None if simbad_answer else SIMBAD_UNAVAILABLE_MESSAGE,
+        "simbad_host": simbad_answer.host if simbad_answer else None,
         "gw_coincidence": gw_coincidence,
         "gw_not_compared": gw_not_compared,
         "visibility": visibility,

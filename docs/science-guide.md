@@ -143,7 +143,7 @@ Alerts only exist while Rubin is observing. After the July 2026 storm closure, a
 
 For each ingested object, Rubin Scout queries SIMBAD within 5 arcseconds. This identifies whether the transient position coincides with a known astronomical object (galaxy, star, AGN, etc.).
 
-**Which object is stored:** SIMBAD returns every object inside the 5-arcsecond cone in no particular order. Rubin Scout computes the angular separation from the transient to each one and stores the nearest, with that real separation. Matches made before this was fixed stored a placeholder separation of 0.0 arcseconds; those rows have not been backfilled, so a 0.0 on an older match means "unknown", not "exactly coincident". If SIMBAD returns no usable position for a match, the separation is left empty rather than invented.
+**Which object is stored:** Rubin Scout asks SIMBAD for the object nearest to the transient inside the 5-arcsecond cone and stores it with its angular separation, computed from the two positions. Matches made before this was fixed stored a placeholder separation of 0.0 arcseconds; those rows have not been backfilled, so a 0.0 on an older match means "unknown", not "exactly coincident". If SIMBAD returns no usable position for a match, the separation is left empty rather than invented.
 
 **Which SIMBAD:** queries go to `simbad.cds.unistra.fr` first and fall back to the mirror `simbad.harvard.edu` (configurable with `SIMBAD_SERVER`). As of 2026-11, the Render deployment cannot reach CDS, so it should use the Harvard mirror. Both serve the same catalog.
 
@@ -157,7 +157,7 @@ For each ingested object, Rubin Scout queries SIMBAD within 5 arcseconds. This i
 - **3-5 arcseconds:** Possible association, verify visually
 - **Host galaxy matches:** Many transients occur in known galaxies; a match to a galaxy catalog entry is expected for extragalactic transients
 
-**Column name handling:** SIMBAD recently changed their API column names (MAIN_ID to main_id, etc.). Rubin Scout handles both formats for backward compatibility.
+**Object type:** the SIMBAD type code is stored as given. If SIMBAD gives none, the type is left empty.
 
 ## Coordinate Systems
 

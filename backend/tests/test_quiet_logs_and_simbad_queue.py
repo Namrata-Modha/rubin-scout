@@ -5,16 +5,13 @@ levels for transient Fink LSST failures.
 No network, no database: a fake clock, fake SIMBAD hosts and fake HTTP.
 """
 import asyncio
+import json
 import logging
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
-import requests
-from astropy.table import Table
-from astroquery.exceptions import TableParseError
-from pyvo.dal.exceptions import DALFormatError, DALQueryError, DALServiceError
 from sqlalchemy.dialects import postgresql
 
 import app.enrichment.crossmatch as xm
@@ -51,12 +48,22 @@ class FakeSimbad:
     def set_all(self, value):
         self.behaviour = {CDS: value, HARVARD: value}
 
-    def __call__(self, host, ra, dec, radius):
+    async def __call__(self, host, ra, dec, radius):
         self.calls.append(host)
         value = self.behaviour[host]
         if isinstance(value, BaseException):
             raise value
         return value
+
+
+def _status(code):
+    request = httpx.Request("GET", "https://simbad.example/")
+    return httpx.HTTPStatusError(
+        f"{code}", request=request, response=httpx.Response(code, request=request)
+    )
+
+
+BAD_JSON = json.JSONDecodeError("Expecting value", "<html>", 0)
 
 
 def _unavailable(cause):
@@ -65,7 +72,7 @@ def _unavailable(cause):
     return exc
 
 
-DOWN = _unavailable(requests.ReadTimeout("read timed out"))
+DOWN = _unavailable(httpx.ReadTimeout("read timed out"))
 MATCH = {"name": "M31", "otype": "Galaxy", "distance_arcsec": 1.0}
 
 
@@ -121,7 +128,7 @@ async def test_the_next_batch_moves_on_to_objects_behind_the_failed_ones(svc, cl
     clock.now += HOUR  # pause over
     tried = []
 
-    def answer(host, ra, dec, radius):
+    async def answer(host, ra, dec, radius):
         tried.append(ra)
         return None
 
@@ -158,30 +165,12 @@ async def test_rows_that_cannot_be_read_are_an_answer_and_are_not_recorded(svc):
     assert svc.simbad_paused()  # still counts toward the 3-failure stop
 
 
-def test_a_failure_after_simbad_returned_rows_is_unreadable_not_unavailable():
-    result = Table(rows=[("Star",)], names=("otype",))  # no main_id column
-    client = MagicMock()
-    client.query_region.return_value = result
-    with patch.object(xm, "_simbad_client", return_value=client):
-        with pytest.raises(xm.SimbadUnreadable):
-            EnrichmentService()._query_simbad_host(CDS, 1.0, 2.0)
-
-
-def test_a_failure_before_simbad_answered_is_plain_unavailable():
-    client = MagicMock()
-    client.query_region.side_effect = DALQueryError("TAP service too busy")
-    with patch.object(xm, "_simbad_client", return_value=client):
-        with pytest.raises(xm.SimbadUnavailable) as info:
-            EnrichmentService()._query_simbad_host(CDS, 1.0, 2.0)
-    assert type(info.value) is xm.SimbadUnavailable
-
-
 @pytest.mark.asyncio
 async def test_a_call_cut_off_by_the_per_call_timeout_is_recorded(svc, monkeypatch):
     async def never_returns(*_args, **_kwargs):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(xm.asyncio, "to_thread", never_returns)
+    svc._query_simbad_host = never_returns
     monkeypatch.setattr(xm, "SIMBAD_CALL_TIMEOUT_SECONDS", 0.02)
     await _run(svc, _objs(1))
     assert svc.recently_failed_oids() == {"SN0"}
@@ -310,7 +299,7 @@ async def test_a_cycle_with_many_failures_logs_exactly_one_warning(svc, caplog):
     """Failures interleaved with answers, so the 3-in-a-row stop never fires."""
     n = {"calls": 0}
 
-    def flaky(host, ra, dec, radius):
+    async def flaky(host, ra, dec, radius):
         n["calls"] += 1
         if n["calls"] % 3 == 0:
             return None
@@ -333,8 +322,8 @@ async def test_the_warning_names_hosts_error_classes_and_the_skipped_count(svc, 
     svc._record_failure("SN_old_1")
     svc._record_failure("SN_old_2")
     svc.fake.behaviour = {
-        CDS: _unavailable(requests.ReadTimeout("timed out")),
-        HARVARD: _unavailable(DALQueryError("TAP service too busy")),
+        CDS: _unavailable(httpx.ReadTimeout("timed out")),
+        HARVARD: _unavailable(_status(503)),
     }
     with caplog.at_level(logging.WARNING):
         await _run(svc, _objs(10))
@@ -343,7 +332,7 @@ async def test_the_warning_names_hosts_error_classes_and_the_skipped_count(svc, 
     assert len(warnings) == 1
     message = warnings[0].message
     assert f"{CDS}: 1 ReadTimeout" in message
-    assert f"{HARVARD}: 3 DALQueryError busy" in message
+    assert f"{HARVARD}: 3 HTTP 503" in message
     assert "4 lookups failed" in message
     assert "2 objects skipped as recently failed" in message
     assert f"switched to {HARVARD}" in message
@@ -374,11 +363,10 @@ async def test_failures_and_a_spent_budget_still_make_one_warning(svc, caplog, m
 @pytest.mark.parametrize(
     "exc, expected",
     [
-        (_unavailable(requests.ReadTimeout("x")), "ReadTimeout"),
-        (_unavailable(requests.ConnectTimeout("x")), "ConnectTimeout"),
-        (_unavailable(DALServiceError("HTTPSConnectionPool: Read timed out.")), "ReadTimeout"),
-        (_unavailable(DALQueryError("TAP service too busy")), "DALQueryError busy"),
-        (_unavailable(DALQueryError("syntax error")), "DALQueryError"),
+        (_unavailable(httpx.ReadTimeout("x")), "ReadTimeout"),
+        (_unavailable(httpx.ConnectTimeout("x")), "ConnectTimeout"),
+        (_unavailable(_status(503)), "HTTP 503"),
+        (_unavailable(BAD_JSON), "JSONDecodeError"),
         (xm.SimbadUnavailable("down"), "SimbadUnavailable"),
     ],
 )
@@ -386,35 +374,25 @@ def test_error_class_labels(exc, expected):
     assert xm._error_class(exc) == expected
 
 
-def test_a_timeout_wrapped_by_pyvo_is_labelled_as_the_timeout():
-    try:
-        try:
-            raise requests.ReadTimeout("slow")
-        except requests.ReadTimeout:
-            raise DALServiceError("Unable to access the capabilities endpoint")
-    except DALServiceError as wrapped:
-        assert xm._error_class(_unavailable(wrapped)) == "ReadTimeout"
-
-
 # --- expected upstream trouble vs. a bug on our side ------------------------
 
-def _with_client(service, query_region):
-    """Run the real _query_simbad_host against a fake astroquery client."""
+def _with_http(service, monkeypatch, outcome):
+    """Run the real _query_simbad_host against a fake HTTP client."""
     del service._query_simbad_host
-    client = MagicMock()
-    client.query_region.side_effect = query_region
-    return patch.object(xm, "_simbad_client", return_value=client), client
+    get = AsyncMock(side_effect=outcome)
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    return get
 
 
 @pytest.mark.asyncio
 async def test_an_attribute_error_logs_one_error_with_traceback_and_counts_to_the_stop(
-    svc, caplog
+    svc, caplog, monkeypatch
 ):
-    def broken(*_args, **_kwargs):
+    async def broken(*_args, **_kwargs):
         raise AttributeError("'NoneType' object has no attribute 'query'")
 
-    patcher, client = _with_client(svc, broken)
-    with patcher, caplog.at_level(logging.WARNING):
+    get = _with_http(svc, monkeypatch, broken)
+    with caplog.at_level(logging.WARNING):
         assert await _run(svc, _objs(10)) == 0
 
     records = _warnings(caplog)
@@ -426,7 +404,7 @@ async def test_an_attribute_error_logs_one_error_with_traceback_and_counts_to_th
     assert "failed 3 times in a row" in records[0].message
     assert "\n" not in records[0].message
     # Same calls, pause and skip list as for an outage.
-    assert client.query_region.call_count == 4
+    assert get.await_count == 4
     assert svc.simbad_paused()
     assert svc.recently_failed_oids() == {"SN0", "SN1", "SN2"}
 
@@ -435,17 +413,17 @@ async def test_an_attribute_error_logs_one_error_with_traceback_and_counts_to_th
 @pytest.mark.parametrize(
     "exc",
     [
-        DALQueryError("TAP service too busy"),
-        DALServiceError("503 Service Unavailable"),
-        requests.ReadTimeout("read timed out"),
-        requests.ConnectionError("refused"),
+        _status(503),
+        BAD_JSON,
+        httpx.ReadTimeout("read timed out"),
+        httpx.ConnectError("refused"),
         TimeoutError("slow"),
     ],
-    ids=["busy", "service-error", "read-timeout", "connection", "timeout"],
+    ids=["status", "not-json", "read-timeout", "connection", "timeout"],
 )
-async def test_upstream_trouble_stays_at_warning(svc, caplog, exc):
-    patcher, _client = _with_client(svc, exc)
-    with patcher, caplog.at_level(logging.WARNING):
+async def test_upstream_trouble_stays_at_warning(svc, caplog, monkeypatch, exc):
+    _with_http(svc, monkeypatch, exc)
+    with caplog.at_level(logging.WARNING):
         await _run(svc, _objs(10))
     records = _warnings(caplog)
     assert [r.levelno for r in records] == [logging.WARNING]
@@ -457,7 +435,7 @@ async def test_the_per_call_timeout_stays_at_warning(svc, caplog, monkeypatch):
     async def never_returns(*_args, **_kwargs):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(xm.asyncio, "to_thread", never_returns)
+    svc._query_simbad_host = never_returns
     monkeypatch.setattr(xm, "SIMBAD_CALL_TIMEOUT_SECONDS", 0.02)
     with caplog.at_level(logging.WARNING):
         await _run(svc, _objs(1))
@@ -467,7 +445,7 @@ async def test_the_per_call_timeout_stays_at_warning(svc, caplog, monkeypatch):
 @pytest.mark.asyncio
 async def test_one_unexpected_failure_among_expected_ones_raises_the_cycle_to_error(svc, caplog):
     svc.fake.behaviour = {
-        CDS: _unavailable(DALQueryError("TAP service too busy")),
+        CDS: _unavailable(_status(503)),
         HARVARD: _unavailable(KeyError("first")),
     }
     with caplog.at_level(logging.WARNING):
@@ -484,11 +462,9 @@ async def test_one_unexpected_failure_among_expected_ones_raises_the_cycle_to_er
         (TypeError("x"), True),
         (KeyError("x"), True),
         (ValueError("x"), True),
-        (DALQueryError("TAP service too busy"), False),
-        (DALServiceError("x"), False),
-        (DALFormatError(reason="unreadable VOTable"), False),
-        (TableParseError("unreadable"), False),
-        (requests.ConnectTimeout("x"), False),
+        (_status(503), False),
+        (BAD_JSON, False),
+        (httpx.ConnectTimeout("x"), False),
         (ConnectionResetError("x"), False),
     ],
     ids=lambda value: type(value).__name__ if isinstance(value, BaseException) else "",

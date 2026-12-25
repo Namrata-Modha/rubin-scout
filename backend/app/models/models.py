@@ -85,7 +85,10 @@ class Object(Base):
             "classification_probability": self.classification_probability,
             "sub_classification": self.sub_classification,
             "cross_match_name": self.cross_match_name,
-            "cross_match_type": self.cross_match_type,
+            # Older rows hold "unknown" where the type was never fetched.
+            "cross_match_type": (
+                None if self.cross_match_type == "unknown" else self.cross_match_type
+            ),
             "host_galaxy_name": self.host_galaxy_name,
             "host_galaxy_redshift": self.host_galaxy_redshift,
             "dispersion_measure": self.dispersion_measure,

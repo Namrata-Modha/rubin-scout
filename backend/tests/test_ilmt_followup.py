@@ -70,7 +70,7 @@ def followup(monkeypatch):
     database session of the last call, call.observer what visibility was asked."""
 
     async def call(gw_events=(), simbad=None, objects=(), status=200, **params):
-        def host(self, *_args):
+        async def host(self, *_args):
             if isinstance(simbad, Exception):
                 raise simbad
             return simbad
@@ -112,7 +112,7 @@ async def test_no_verdict_is_returned(followup):
     body = await followup()
 
     assert set(body) == {
-        "query", "database_matches", "simbad", "simbad_status", "simbad_message",
+        "query", "database_matches", "simbad", "simbad_status", "simbad_message", "simbad_host",
         "gw_coincidence", "gw_not_compared", "visibility",
     }  # in particular no recommendation and no recommendation_reason
 

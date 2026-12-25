@@ -7,25 +7,18 @@ Has it already been reported by another group?
 """
 
 import asyncio
-import http.client
+import json
 import logging
-import threading
+import ssl
 import time
 from collections import Counter, OrderedDict
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Callable, NamedTuple, Optional
 
 import astropy.units as u
-import numpy as np
-import requests
-import urllib3
+import httpx
 from astropy.coordinates import SkyCoord
-from astropy.io.votable.exceptions import VOTableSpecError
-from astroquery import exceptions as astroquery_exc
-from astroquery.simbad import SimbadClass
-from astroquery.simbad import conf as simbad_conf
-from pyvo.dal.exceptions import DALAccessError, DALServiceError
-from requests.adapters import HTTPAdapter
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,22 +30,17 @@ logger = logging.getLogger(__name__)
 # Politeness delay between successive SIMBAD cone searches. SIMBAD asks clients
 # not to hammer the service; one query per second is well within their limits
 # while keeping a 50-object batch bounded (~50s of wall clock, none of it
-# blocking the event loop because the query itself runs in a worker thread).
+# blocking the event loop).
 SIMBAD_RATE_LIMIT_SECONDS = 1.0
 
-# Hard ceilings, because astroquery gives us none that work. In 0.4.x
-# ``Simbad.TIMEOUT`` is a dead attribute (the live one is ``Simbad.timeout``,
-# default 1080 s, a server-side execution limit), and the pyvo capabilities
-# request that precedes every query has no connect timeout at all, so an
-# unreachable SIMBAD blocks until the OS gives up (~127 s on Linux). Fifty
-# objects at ~135 s each is ~1h52m, which is how one cycle ran almost two hours.
+# Hard ceiling for one SIMBAD call of the batch step.
 SIMBAD_CALL_TIMEOUT_SECONDS = 15.0
+# Ceiling for one planner lookup across all hosts together: someone is waiting.
+SIMBAD_LOOKUP_BUDGET_SECONDS = 18.0
 # Whole-step budget: the step ends cleanly when it is spent, and the objects
 # not reached are simply picked up by the next cycle.
 SIMBAD_STEP_BUDGET_SECONDS = 300.0
-# wait_for abandons the await but cannot kill the worker thread, which keeps
-# blocking until its socket gives up. When SIMBAD is down, stop after this many
-# timeouts in a row instead of leaking a thread per remaining object.
+# When SIMBAD is down, stop after this many failures in a row.
 SIMBAD_MAX_CONSECUTIVE_TIMEOUTS = 3
 # After that stop, the step is not run again for this long.
 SIMBAD_PAUSE_SECONDS = 3600.0
@@ -73,23 +61,25 @@ SIMBAD_NO_MATCH_MAX_ENTRIES = 5000
 SIMBAD_UNREADABLE_SKIP_SECONDS = 6 * 3600.0
 SIMBAD_UNREADABLE_MAX_ENTRIES = 5000
 
-# Real socket timeouts, injected into the requests session each SIMBAD client
-# uses (see _TimeoutAdapter). Without them a dead host blocks ~135 s, and --
-# the part that hurts -- that happens while holding a lock shared by every
-# SIMBAD host: pyvo fetches a service's capabilities through astropy's
-# ``lazyproperty``, whose RLock is one per descriptor (class-wide), is held for
-# the whole HTTP request, and is retaken after a failure because failures are
-# not cached. So a hung CDS request queued the mirror's request behind it, and
-# abandoned worker threads then ran strictly one at a time, ~135 s apart.
-# With a short connect timeout the lock is held for seconds, not minutes.
+# Per connection and per read. The ceilings above bound the call as a whole.
 SIMBAD_CONNECT_TIMEOUT_SECONDS = 5.0
 SIMBAD_READ_TIMEOUT_SECONDS = 10.0
 
-# The only SIMBAD hosts this app calls, in default order. Explicit on purpose:
-# astroquery's servers_list changes between releases (0.4.12 added
-# simbad.idia.ac.za), and a dependency update must not silently change which
-# hosts production calls.
+# The only SIMBAD hosts this app calls, in default order.
 SIMBAD_HOSTS = ("simbad.cds.unistra.fr", "simbad.harvard.edu")
+SIMBAD_TAP_URL = "https://{host}/simbad/sim-tap/sync"
+
+# The whole lookup in one request. astroquery is not used here: before its first
+# query it fetches the service's capabilities and column lists, and when those
+# requests timed out the object type was silently missing from every later match.
+_CONE_QUERY = (
+    "SELECT TOP 1 main_id, ra, dec, otype, "
+    "DISTANCE(POINT('ICRS', ra, dec), POINT('ICRS', {ra:.8f}, {dec:.8f})) AS dist "
+    "FROM basic "
+    "WHERE CONTAINS(POINT('ICRS', ra, dec), "
+    "CIRCLE('ICRS', {ra:.8f}, {dec:.8f}, {radius:.8f})) = 1 "
+    "ORDER BY dist"
+)
 
 
 class SimbadUnavailable(Exception):
@@ -107,6 +97,13 @@ class SimbadUnreadable(SimbadUnavailable):
     """
 
 
+class SimbadAnswer(NamedTuple):
+    """What a SIMBAD host said about a position. match is None for "no match"."""
+
+    match: Optional[dict]
+    host: str
+
+
 class _LookupFailure(NamedTuple):
     host: str
     error: str
@@ -118,15 +115,8 @@ class _LookupFailure(NamedTuple):
 # What SIMBAD or the network can do to us on a bad day. Any other exception
 # class is more likely a bug on our side.
 _EXPECTED_UPSTREAM_ERRORS = (
-    DALAccessError,  # every pyvo service, query ("too busy") and format error
-    astroquery_exc.RemoteServiceError,
-    astroquery_exc.TimeoutError,
-    astroquery_exc.TableParseError,
-    astroquery_exc.EmptyResponseError,
-    VOTableSpecError,
-    requests.RequestException,
-    urllib3.exceptions.HTTPError,
-    http.client.HTTPException,
+    httpx.HTTPError,  # timeouts, connection errors and error statuses
+    json.JSONDecodeError,  # an error page instead of an answer
     OSError,  # includes TimeoutError and ConnectionError
 )
 
@@ -142,99 +132,15 @@ def _unexpected_cause(exc: SimbadUnavailable) -> Optional[BaseException]:
 def _error_class(exc: BaseException) -> str:
     """A short label for a failed lookup, for the per-cycle summary."""
     root = exc.__cause__ if isinstance(exc, SimbadUnavailable) and exc.__cause__ else exc
-    # pyvo wraps requests' exceptions, and the timeout is the useful name.
-    link, seen = root, set()
-    while link is not None and id(link) not in seen:
-        if isinstance(link, requests.Timeout):
-            return type(link).__name__
-        seen.add(id(link))
-        link = link.__cause__ or link.__context__
-    text = str(root).lower()
-    if "read timed out" in text:
-        return "ReadTimeout"
-    name = type(root).__name__
-    return f"{name} busy" if "too busy" in text else name
+    if isinstance(root, httpx.HTTPStatusError):
+        return f"HTTP {root.response.status_code}"
+    return type(root).__name__
 
 
-class _TimeoutAdapter(HTTPAdapter):
-    """Give every request on a session a default (connect, read) timeout.
-
-    pyvo calls ``session.get(url, stream=True)`` with no timeout, and
-    astroquery exposes no way to set one, so the session is the only seam.
-    """
-
-    def __init__(self, timeout, **kwargs):
-        super().__init__(**kwargs)
-        self._default_timeout = timeout
-
-    def send(self, request, **kwargs):
-        if kwargs.get("timeout") is None:
-            kwargs["timeout"] = self._default_timeout
-        return super().send(request, **kwargs)
-
-
-# One client per host. The astroquery module-level ``Simbad`` is a single
-# shared instance whose ``server`` is global state; separate instances let the
-# primary and the mirror coexist without flipping a global between calls.
-_simbad_clients: dict[str, SimbadClass] = {}
-_simbad_clients_lock = threading.Lock()
-
-
-def _simbad_client(host: str) -> SimbadClass:
-    with _simbad_clients_lock:
-        client = _simbad_clients.get(host)
-        if client is None:
-            client = SimbadClass()
-            client.server = host
-            adapter = _TimeoutAdapter(
-                (SIMBAD_CONNECT_TIMEOUT_SECONDS, SIMBAD_READ_TIMEOUT_SECONDS)
-            )
-            for scheme in ("https://", "http://"):
-                client._session.mount(scheme, adapter)
-            # Configure SIMBAD to return the fields we need
-            try:
-                client.add_votable_fields("otype", "distance_result")
-            except Exception:
-                pass  # Newer astroquery versions include these by default
-            _simbad_clients[host] = client
-        return client
-
-
-def _nearest_row(result, coord: SkyCoord):
-    """The row of a SIMBAD cone result nearest to ``coord``, and its separation.
-
-    SIMBAD returns every object inside the cone in no particular order, and the
-    TAP result carries no distance column, so the separation is computed here
-    from each row's own position. Returns ``(row, separation_arcsec)``; when no
-    row has a usable position the first row is returned with a separation of
-    None -- unknown, rather than a made-up 0.0.
-    """
-    # Column names and units vary by astroquery version: ra/dec in degrees
-    # (TAP) or RA/DEC as sexagesimal strings (the legacy votable).
-    ra_col = 'ra' if 'ra' in result.colnames else 'RA'
-    dec_col = 'dec' if 'dec' in result.colnames else 'DEC'
-    if ra_col in result.colnames and dec_col in result.colnames:
-        try:
-            ras, decs = result[ra_col], result[dec_col]
-            if ras.dtype.kind in 'US' or ras.dtype == object:
-                positions = SkyCoord(
-                    [str(v) for v in ras], [str(v) for v in decs],
-                    unit=(u.hourangle, u.deg), frame="icrs",
-                )
-            else:
-                positions = SkyCoord(
-                    np.ma.filled(ras.astype(float), np.nan),
-                    np.ma.filled(decs.astype(float), np.nan),
-                    unit=(u.deg, u.deg), frame="icrs",
-                )
-            separations = coord.separation(positions).arcsec
-            usable = np.isfinite(separations)
-            if usable.any():
-                best = int(np.argmin(np.where(usable, separations, np.inf)))
-                return result[best], float(separations[best])
-        except (ValueError, TypeError, u.UnitsError):
-            pass
-    return result[0], None
+@lru_cache(maxsize=1)
+def _ssl_context() -> ssl.SSLContext:
+    """Loading the certificates is slow, so it is done once."""
+    return httpx.create_ssl_context()
 
 
 class EnrichmentService:
@@ -335,20 +241,15 @@ class EnrichmentService:
             logger.warning(message)
 
     def _simbad_hosts(self) -> list[str]:
-        """SIMBAD hosts in the order to try them: the configured one, then the
-        other. Only names from SIMBAD_HOSTS that astroquery also lists."""
-        listed = set(simbad_conf.servers_list)
-        # If astroquery listed neither, keep ours: its client refuses an unlisted
-        # server, so each call fails as "host unavailable" and nothing is sent,
-        # instead of an IndexError here.
-        servers = [h for h in SIMBAD_HOSTS if h in listed] or list(SIMBAD_HOSTS)
+        """SIMBAD hosts in the order to try them: the configured one, then the other."""
         primary = get_settings().simbad_server
-        if primary not in servers:
+        if primary not in SIMBAD_HOSTS:
             logger.warning(
-                f"SIMBAD_SERVER={primary!r} is not one of {servers}; using {servers[0]}"
+                f"SIMBAD_SERVER={primary!r} is not one of {list(SIMBAD_HOSTS)}; "
+                f"using {SIMBAD_HOSTS[0]}"
             )
-            primary = servers[0]
-        return [primary] + [h for h in servers if h != primary]
+            primary = SIMBAD_HOSTS[0]
+        return [primary] + [h for h in SIMBAD_HOSTS if h != primary]
 
     async def enrich_object(
         self,
@@ -373,12 +274,9 @@ class EnrichmentService:
             could not be reached or exceeded SIMBAD_CALL_TIMEOUT_SECONDS.
         """
         host = host or self._simbad_hosts()[0]
-        # SIMBAD cross-match. Simbad.query_region is a synchronous, network-
-        # blocking call; run it in a worker thread so the asyncio event loop
-        # (and the whole API) stays responsive during ingestion.
         try:
             simbad_result = await asyncio.wait_for(
-                asyncio.to_thread(self._query_simbad_host, host, ra, dec, 5.0),
+                self._query_simbad_host(host, ra, dec, 5.0),
                 timeout=SIMBAD_CALL_TIMEOUT_SECONDS,
             )
         except asyncio.TimeoutError:
@@ -418,12 +316,17 @@ class EnrichmentService:
             logger.debug(f"{oid} matched to SIMBAD: {simbad_result['name']} ({simbad_result['otype']})")
         return True
 
-    def _query_simbad(self, ra: float, dec: float, radius_arcsec: float = 5.0) -> Optional[dict]:
-        """Query SIMBAD, trying each host in turn. None means "no match", only.
+    async def _query_simbad(
+        self, ra: float, dec: float, radius_arcsec: float = 5.0
+    ) -> SimbadAnswer:
+        """Query SIMBAD, trying each host in turn, within SIMBAD_LOOKUP_BUDGET_SECONDS.
 
-        The synchronous entry point for callers outside the batch step (the
-        follow-up planner API), which want a plain answer and no host
-        bookkeeping.
+        The entry point for callers outside the batch step (the follow-up
+        planner API), which want a plain answer and no failure bookkeeping.
+
+        Each host gets an equal share of the time that is left, so a first host
+        that never answers cannot use up the second one's turn. A host that runs
+        out of time has its connection closed; nothing keeps running.
 
         Raises:
             SimbadUnavailable: no host gave a usable answer, so nothing is
@@ -434,9 +337,18 @@ class EnrichmentService:
         """
         unreadable: Optional[SimbadUnreadable] = None
         last_failure: Optional[SimbadUnavailable] = None
-        for host in self._simbad_hosts():
+        hosts = self._simbad_hosts()
+        deadline = time.monotonic() + SIMBAD_LOOKUP_BUDGET_SECONDS
+        for i, host in enumerate(hosts):
+            share = (deadline - time.monotonic()) / (len(hosts) - i)
             try:
-                match = self._query_simbad_host(host, ra, dec, radius_arcsec)
+                match = await asyncio.wait_for(
+                    self._query_simbad_host(host, ra, dec, radius_arcsec), timeout=share
+                )
+            except asyncio.TimeoutError:
+                last_failure = SimbadUnavailable(f"no answer within {share:.1f}s")
+                logger.warning(f"SIMBAD host {host} unavailable: {last_failure}")
+                continue
             except SimbadUnavailable as e:
                 logger.warning(f"SIMBAD host {host} unavailable: {e}")
                 last_failure = e
@@ -445,14 +357,17 @@ class EnrichmentService:
                 continue
             if match is None and unreadable is not None:
                 break
-            return match
+            return SimbadAnswer(match, host)
         raise unreadable or last_failure or SimbadUnavailable("no SIMBAD host configured")
 
-    def _query_simbad_host(
+    async def _query_simbad_host(
         self, host: str, ra: float, dec: float, radius_arcsec: float = 5.0
     ) -> Optional[dict]:
         """
-        Query one SIMBAD host for objects near a given sky position.
+        Ask one SIMBAD host for the object nearest to a sky position.
+
+        One HTTP request, and no thread: cancelling the call closes its
+        connection.
 
         Args:
             host: SIMBAD TAP host.
@@ -461,45 +376,59 @@ class EnrichmentService:
             radius_arcsec: Search radius in arcseconds.
 
         Returns:
-            Dict with name, otype, distance_arcsec or None if no match.
+            Dict with name, otype (None if SIMBAD gives no type) and
+            distance_arcsec (None if it gives no position), or None if no match.
 
         Raises:
-            SimbadUnavailable: any failure other than an empty answer -- the
-                host could not be reached, timed out, returned a service-level
-                error, or the client/result could not be handled. Never folded
-                into None: with
-                real connect timeouts a dead host now fails in seconds, and
-                reporting that as "no match" would look like a healthy,
-                empty cycle.
+            SimbadUnavailable: any failure other than an empty answer. Never
+                folded into None: reporting a dead host as "no match" would look
+                like a healthy, empty cycle. SimbadUnreadable if the host did
+                return a row, but it could not be used.
         """
-        answered = False
         try:
-            coord = SkyCoord(ra=ra, dec=dec, unit=(u.degree, u.degree), frame="icrs")
-            result = _simbad_client(host).query_region(coord, radius=radius_arcsec * u.arcsec)
-            answered = True
-
-            if result is None or len(result) == 0:
-                return None
-
-            row, separation = _nearest_row(result, coord)
-            id_col = 'main_id' if 'main_id' in result.colnames else 'MAIN_ID'
-            type_col = 'otype' if 'otype' in result.colnames else 'OTYPE'
-            return {
-                "name": str(row[id_col]),
-                "otype": str(row[type_col]) if type_col in result.colnames else "unknown",
-                "distance_arcsec": separation,
-            }
-
-        except (requests.RequestException, DALServiceError, TimeoutError, OSError) as e:
+            async with httpx.AsyncClient(
+                verify=_ssl_context(),
+                timeout=httpx.Timeout(
+                    SIMBAD_READ_TIMEOUT_SECONDS, connect=SIMBAD_CONNECT_TIMEOUT_SECONDS
+                ),
+                follow_redirects=True,
+            ) as client:
+                response = await client.get(
+                    SIMBAD_TAP_URL.format(host=host),
+                    params={
+                        "REQUEST": "doQuery",
+                        "LANG": "ADQL",
+                        "FORMAT": "json",
+                        "QUERY": _CONE_QUERY.format(ra=ra, dec=dec, radius=radius_arcsec / 3600),
+                    },
+                )
+            response.raise_for_status()
+            answer = response.json()
+            columns = [column["name"] for column in answer["metadata"]]
+            rows = answer["data"]
+        except Exception as e:
             first_line = (str(e).splitlines() or [""])[0][:120]
             raise SimbadUnavailable(f"{type(e).__name__}: {first_line}") from e
+
+        if not rows:
+            return None
+
+        try:
+            row = dict(zip(columns, rows[0]))
+            if not row["main_id"]:
+                raise ValueError("row without a main_id")
+            separation = None
+            if row["ra"] is not None and row["dec"] is not None:
+                asked = SkyCoord(ra, dec, unit=u.deg, frame="icrs")
+                found = SkyCoord(row["ra"], row["dec"], unit=u.deg, frame="icrs")
+                separation = float(asked.separation(found).arcsec)
+            return {
+                "name": row["main_id"],
+                "otype": row["otype"] or None,
+                "distance_arcsec": separation,
+            }
         except Exception as e:
-            # Only a genuinely empty answer (returned above) may mean "no
-            # match". Anything else -- a client that cannot be built, a failed
-            # session mount, an unreadable result -- is a host failure, so it
-            # counts toward the consecutive-failure stop.
-            failure = SimbadUnreadable if answered else SimbadUnavailable
-            raise failure(f"{type(e).__name__}: {e}"[:160]) from e
+            raise SimbadUnreadable(f"{type(e).__name__}: {e}"[:160]) from e
 
     async def enrich_batch(self, session: AsyncSession, objects: list[Object]):
         """Enrich a batch of objects against SIMBAD.

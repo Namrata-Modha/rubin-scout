@@ -76,9 +76,11 @@ For each object, the system attempts to fetch light curve data (photometry) from
 
 **Enrichment Layer 3: SIMBAD Cross-Matching**
 
-Each cycle cross-matches the 50 newest unenriched objects against SIMBAD within 5 arcseconds to identify known astronomical associations (galaxies, AGN, known variables, etc.). The nearest returned object is stored, together with its real angular separation computed from the two positions. Rows matched before this was fixed stored a placeholder 0.0 and have not been backfilled.
+Each cycle cross-matches the 50 newest unenriched objects against SIMBAD within 5 arcseconds to identify known astronomical associations (galaxies, AGN, known variables, etc.). The nearest object is stored, together with its real angular separation computed from the two positions. The object type is null when SIMBAD gives none; rows matched while the type could not be fetched were stored as `unknown`, and the API returns those as null. Rows matched before this was fixed stored a placeholder 0.0 and have not been backfilled.
 
 The SIMBAD step is bounded so it can never stall the cycle: each call is capped at 15 seconds, the whole step at a 300-second budget, and the step stops after 3 failures in a row. Database transactions are kept short (one commit per matched object), and the cycle job runs with `max_instances=1` and `coalesce` so it never overlaps itself. Between 2026-10-28 and 2026-11-03 the cycle ran every 2 hours instead of every 15 minutes because the SIMBAD step had no working timeout; that is fixed.
+
+Each lookup is one ADQL request to SIMBAD's TAP service. A follow-up planner lookup gets 18 seconds in total across both hosts, then reports SIMBAD as unavailable.
 
 SIMBAD is queried at `simbad.cds.unistra.fr` by default and falls back to the mirror `simbad.harvard.edu` when the first host stops answering. The primary host is set with `SIMBAD_SERVER`. As of 2026-11, CDS cannot be reached from the Render deployment, so production matches should come from the Harvard mirror.
 

@@ -279,7 +279,10 @@ async def test_ilmt_followup_database_matches_have_a_constellation(monkeypatch):
     from app.api import alerts as alerts_api
 
     monkeypatch.setattr(alerts_api, "_compute_visibility", lambda *a, **k: {"observable": True})
-    monkeypatch.setattr(alerts_api.EnrichmentService, "_query_simbad", lambda self, *a, **k: None)
+    monkeypatch.setattr(
+        alerts_api.EnrichmentService, "_query_simbad",
+        AsyncMock(return_value=alerts_api.SimbadAnswer(None, "simbad.harvard.edu")),
+    )
     row = SimpleNamespace(
         oid="ZTF26aavkpsy", ra=ORION[0], dec=ORION[1], classification="SNIa",
         classification_probability=0.9, first_detection=None, last_detection=None,
