@@ -21,7 +21,7 @@ from astropy.coordinates import AltAz, EarthLocation, SkyCoord, get_body, get_su
 from astropy.time import Time
 from astropy.utils import iers
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import desc, func, select, text
+from sqlalchemy import desc, func, not_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -43,6 +43,8 @@ from app.models.models import (  # noqa: E402
     Detection,
     GWEvent,
     Object,
+    has_real_score_sql,
+    real_score,
     tns_classified,
 )
 from app.security import limiter  # noqa: E402
@@ -64,13 +66,22 @@ async def get_recent_alerts(
     classification: Optional[str] = Query(
         None, max_length=20, description="Filter by class (SNIa, SNII, AGN, etc.)"
     ),
-    min_probability: float = Query(0.5, ge=0.0, le=1.0),
+    min_probability: float = Query(
+        0.5, ge=0.0, le=1.0,
+        description="Minimum ALeRCE classifier score. Rows without a score "
+                    "(TNS, CHIME/FRB) are never hidden by it.",
+    ),
     hours: int = Query(24, ge=1, le=87600),
     limit: int = Query(12, ge=1, le=100),  # Tightened from 500
     offset: int = Query(0, ge=0, le=10000),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get recent transient alerts, filtered and sorted by last detection."""
+    """
+    Get recent transient alerts, filtered and sorted by last detection.
+
+    classification_probability is a classifier score only where has_real_score is
+    true (ALeRCE rows). min_probability applies to those rows alone.
+    """
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
 
     # SECURITY: Validate classification against allowlist
@@ -79,7 +90,10 @@ async def get_recent_alerts(
     base_query = (
         select(Object)
         .where(Object.last_detection >= cutoff)
-        .where(Object.classification_probability >= min_probability)
+        .where(or_(
+            not_(has_real_score_sql()),
+            Object.classification_probability >= min_probability,
+        ))
     )
 
     if safe_classification:
@@ -326,12 +340,16 @@ async def cone_search(
     radius: float = Query(60, ge=1, le=3600, description="Search radius in arcseconds"),
     db: AsyncSession = Depends(get_db),
 ):
-    """Find all objects within a radius of a sky position."""
+    """
+    Find all objects within a radius of a sky position.
+
+    probability is the ALeRCE classifier score, null for rows without one.
+    """
     # SECURITY: Uses parameterized query, safe from SQL injection
     result = await db.execute(
         text("""
             SELECT oid, ra, dec, classification, classification_probability,
-                   last_detection, n_detections, cross_match_name,
+                   last_detection, n_detections, cross_match_name, broker_source,
                    ST_Distance(
                        position,
                        ST_SetSRID(ST_MakePoint(:ra, :dec), 4326)::geography
@@ -358,7 +376,7 @@ async def cone_search(
                 "ra": row.ra,
                 "dec": row.dec,
                 "classification": row.classification,
-                "probability": row.classification_probability,
+                "probability": real_score(row.broker_source, row.classification_probability),
                 "last_detection": row.last_detection.isoformat() if row.last_detection else None,
                 "distance_arcsec": round(row.distance_arcsec, 2),
                 "cross_match": row.cross_match_name,
@@ -531,8 +549,9 @@ async def ilmt_followup(
     because their positions are only known to arcminutes. Only the nearest 50 are
     listed; database_matches_truncated is true when there are more. broker_source
     says where each row came from; alerce_url is null for rows not from ALeRCE.
-    tns_classified says whether TNS gives a type (null for other sources). For TNS
-    rows classification_probability is a placeholder, not a score.
+    tns_classified says whether TNS gives a type (null for other sources).
+    classification_probability is a placeholder, not a score, unless
+    has_real_score is true.
     pre_existing and new_activity only compare the stored first and last
     detection dates with mjd. False does not mean the source was quiet.
 
@@ -624,6 +643,9 @@ async def ilmt_followup(
             "distance_arcsec": round(row.distance_arcsec, 2),
             "classification": row.classification,
             "classification_probability": row.classification_probability,
+            "has_real_score": (
+                real_score(row.broker_source, row.classification_probability) is not None
+            ),
             "sub_classification": row.sub_classification,
             "tns_classified": tns_classified(
                 row.broker_source, row.classification,

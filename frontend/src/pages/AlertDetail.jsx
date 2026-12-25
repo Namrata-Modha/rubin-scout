@@ -11,6 +11,7 @@ import {
   formatTimeSince,
   formatFirstSeen,
 } from "../lib/cosmos";
+import { hasRealScore, isTnsClassified, sourceKey, FRB_CATALOG_STATUS } from "../lib/scores";
 
 // Helper function to generate Legacy Survey cutout URLs
 const getCutoutUrl = (ra, dec, size = 400) => {
@@ -66,8 +67,8 @@ export default function AlertDetail() {
 
   const obj = data.object;
   const info = getClassInfo(obj.classification);
-  // An API older than this page does not send tns_classified
-  const tnsClassified = obj.tns_classified ?? Boolean(obj.classification);
+  const source = sourceKey(obj);
+  const tnsClassified = isTnsClassified(obj);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -176,21 +177,22 @@ export default function AlertDetail() {
               : ""
           }
         />
-        {obj.broker_source?.toLowerCase() === "tns" ? (
+        {source === "tns" ? (
           // TNS has no classifier score, only a type or none
           <FactCard
             label="TNS status"
             value={tnsClassified ? "Classified" : "Not yet classified"}
             detail={tnsClassified ? obj.sub_classification : null}
           />
+        ) : source === "chimefrb" ? (
+          // Nor does CHIME/FRB: the burst is in the catalog, nothing is scored
+          <FactCard label="Catalog status" value={FRB_CATALOG_STATUS} />
+        ) : !hasRealScore(obj) ? (
+          <FactCard label="Confidence" value="N/A" detail="No classifier score stored" />
         ) : (
           <FactCard
             label="Confidence"
-            value={
-              obj.classification_probability
-                ? `${(obj.classification_probability * 100).toFixed(0)}%`
-                : "N/A"
-            }
+            value={`${(obj.classification_probability * 100).toFixed(0)}%`}
             detail={
               obj.classification_probability > 0.8
                 ? "High confidence"

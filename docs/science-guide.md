@@ -52,11 +52,15 @@ Think of it as the layer between "a telescope detected something" and "a human u
 
 Rubin Scout displays two types of classifications:
 
-**Spectroscopic (TNS):** When TNS reports a spectroscopic type (e.g., "SN Ia"), this is a human-verified classification from actual spectrum analysis. These have `classifier_name = "spectroscopic"`. TNS gives no classifier score: the stored `classification_probability` is a placeholder, 1.0 with a type and 0.5 without. The object page and the follow-up planner therefore show "classified" or "not yet classified" for TNS objects. The dashboard cards and the minimum-confidence filter still use the placeholder.
+**Spectroscopic (TNS):** When TNS reports a spectroscopic type (e.g., "SN Ia"), this is a human-verified classification from actual spectrum analysis. These have `classifier_name = "spectroscopic"`. TNS gives no classifier score: the stored `classification_probability` is a placeholder, 1.0 with a type and 0.5 without. The dashboard cards, the object page and the follow-up planner therefore show "classified" or "not yet classified" for TNS objects.
+
+**Catalog listing (CHIME/FRB):** fast radio bursts have no classifier score either: the stored `classification_probability` of 1.0 is a placeholder. The site says "listed in CHIME/FRB Catalog 1" instead.
 
 **Machine Learning (ALeRCE):** For objects without spectroscopic confirmation, ALeRCE provides probabilistic classifications from its light-curve classifier. The probability ranges from 0 to 1, and the full probability vector across all classes is stored and displayed.
 
-The dashboard shows both the top classification and the full probability distribution, allowing users to assess confidence and identify ambiguous cases.
+For ALeRCE objects the dashboard cards show the score of the top class and the object page lists the stored class probabilities, allowing users to assess confidence and identify ambiguous cases.
+
+**Which rows have a score:** only ALeRCE rows. In the API, `has_real_score` says so next to `classification_probability`, and cone search and gravitational wave candidate results give `probability: null` for all other rows. `min_probability` in `/api/alerts/recent`, and the dashboard's "Min ALeRCE score" slider, only filter ALeRCE rows; TNS and CHIME/FRB rows are never hidden by them. A TNS row that was later enriched from ALeRCE still counts as having no score: the ALeRCE score is for ALeRCE's class, not the TNS type, and the next TNS update overwrites it with the placeholder. Any ALeRCE probabilities stored for such an object are listed on its object page.
 
 ## Classification Taxonomy
 

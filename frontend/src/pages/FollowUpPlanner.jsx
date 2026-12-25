@@ -10,6 +10,7 @@ import { Target, Search, Eye, EyeOff, Moon, ExternalLink, Copy, Check } from "lu
 import ClassBadge from "../components/ClassBadge";
 import { getObservatories, getIlmtFollowup, ilmtFollowupPath } from "../lib/api";
 import { formatUTC } from "../lib/cosmos";
+import { hasRealScore, isTnsClassified, sourceKey } from "../lib/scores";
 
 // Render backend URL used in the curl command so researchers
 // can copy-paste it into their own scripts outside the browser.
@@ -71,8 +72,7 @@ function AlerceSearchLink() {
 }
 
 function tnsStatus(obj) {
-  // An API older than this page does not send tns_classified
-  if (!(obj.tns_classified ?? obj.classification)) return "not yet classified";
+  if (!isTnsClassified(obj)) return "not yet classified";
   // A TNS type outside our own class list is not in the badge, so name it here
   return obj.classification ? "classified" : `classified (${obj.sub_classification})`;
 }
@@ -107,8 +107,8 @@ function DatabaseCard({ matches, truncated, radiusArcsec }) {
         </p>
       )}
       {matches.map((obj) => {
-        const sourceKey = (obj.broker_source || "").toLowerCase();
-        const isTns = sourceKey === "tns";
+        const source = sourceKey(obj);
+        const isTns = source === "tns";
         return (
           <div
             key={obj.oid}
@@ -117,13 +117,13 @@ function DatabaseCard({ matches, truncated, radiusArcsec }) {
             <div className="flex flex-wrap items-center gap-1.5">
               <ClassBadge
                 classification={obj.classification}
-                probability={isTns ? null : obj.classification_probability}
+                probability={hasRealScore(obj) ? obj.classification_probability : null}
               />
               {/* TNS has no classifier score, only a type or none */}
               {isTns && <Tag color="gray" label={tnsStatus(obj)} />}
               <Tag
                 color="gray"
-                label={`Source: ${SOURCE_LABELS[sourceKey] ?? (obj.broker_source || "not recorded")}`}
+                label={`Source: ${SOURCE_LABELS[source] ?? (obj.broker_source || "not recorded")}`}
               />
               {obj.pre_existing && (
                 <Tag color="blue" label="first stored detection is before your date" />

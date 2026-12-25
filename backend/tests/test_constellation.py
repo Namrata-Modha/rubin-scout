@@ -258,7 +258,7 @@ async def test_cone_search_results_have_a_constellation():
     row = SimpleNamespace(
         oid="ZTF26aavkpsy", ra=ORION[0], dec=ORION[1], classification="SNIa",
         classification_probability=0.9, last_detection=None, distance_arcsec=1.5,
-        cross_match_name=None,
+        cross_match_name=None, broker_source="alerce",
     )
     result = MagicMock()
     result.fetchall.return_value = [row]

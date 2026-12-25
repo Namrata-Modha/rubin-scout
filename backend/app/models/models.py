@@ -15,6 +15,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, relationship
@@ -39,6 +41,35 @@ def tns_classified(
     if (broker_source or "").lower() != "tns":
         return None
     return bool(classification or (sub_classification and classifier_name != "lc_classifier"))
+
+
+# The only source whose classification_probability is a classifier's score.
+_SCORED_SOURCE = "alerce"
+
+
+def real_score(
+    broker_source: Optional[str], classification_probability: Optional[float]
+) -> Optional[float]:
+    """The row's classifier score, or None if what it stores is not a score.
+
+    TNS rows store 1.0 or 0.5 and CHIME/FRB rows 1.0 as placeholders. A TNS row
+    enriched by scripts/ingest_tns_cron.py can hold an ALeRCE score, but it
+    counts as having none: that score is for the ALeRCE class in
+    sub_classification, not for the TNS type, and the next TNS update puts the
+    placeholder back without changing classifier_name, so the two cannot be told
+    apart. Its ALeRCE scores are kept in classification_probabilities.
+    """
+    if (broker_source or "").lower() != _SCORED_SOURCE:
+        return None
+    return classification_probability
+
+
+def has_real_score_sql():
+    """The SQL form of ``real_score(...) is not None``. Never NULL."""
+    return and_(
+        func.lower(func.coalesce(Object.broker_source, "")) == _SCORED_SOURCE,
+        Object.classification_probability.is_not(None),
+    )
 
 
 class Object(Base):
@@ -100,7 +131,11 @@ class Object(Base):
             "last_detection": self.last_detection.isoformat() if self.last_detection else None,
             "n_detections": self.n_detections,
             "classification": self.classification,
+            # A placeholder, not a score, unless has_real_score is true.
             "classification_probability": self.classification_probability,
+            "has_real_score": (
+                real_score(self.broker_source, self.classification_probability) is not None
+            ),
             "sub_classification": self.sub_classification,
             "tns_classified": tns_classified(
                 self.broker_source, self.classification,

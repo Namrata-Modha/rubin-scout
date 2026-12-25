@@ -129,13 +129,13 @@ export default function Dashboard() {
           ))}
         </div>
 
-      {/* Probability slider */}
+      {/* ALeRCE score slider */}
       <div className="flex items-center gap-2">
         <span className="text-xs text-white/30 flex items-center gap-1">
-          Min conf:
+          Min ALeRCE score:
           <span 
             className="cursor-help text-white/20 hover:text-white/50 transition-colors" 
-            title="How confident we are about the object type (from spectroscopy or ML). Higher = more certain."
+            title="Hides ALeRCE objects whose machine-learning classifier score is lower than this. TNS and CHIME/FRB objects have no score, so this never hides them."
           >
             ⓘ
           </span>
@@ -145,6 +145,7 @@ export default function Dashboard() {
           min="0"
           max="1"
           step="0.1"
+          aria-label="Minimum ALeRCE score"
           value={minProb}
           onChange={(e) => setMinProb(parseFloat(e.target.value))}
           className="w-20 accent-cosmos-500"
