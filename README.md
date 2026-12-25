@@ -54,7 +54,7 @@ All public LIGO/Virgo/KAGRA events from GWTC (GWOSC) are ingested automatically,
 The same gap applies to the follow-up planner (`GET /api/ilmt/followup`): it lists GW events from the 30 days before the observation, but with no sky position to compare they are returned separately, in `gw_not_compared`. Events that GWOSC no longer serves are left out. Fast radio bursts are not matched against GW events, by time or by position.
 
 **Follow-up planner**  
-`GET /api/ilmt/followup` reports what was checked for a sky position and gives no verdict. `database_matches` is a cone search of Rubin Scout's own objects table, a limited selection of TNS and ALeRCE objects: ZTF is not queried, the live Fink alerts are not searched, and CHIME/FRB bursts are left out because their positions are only known to arcminutes. Only the nearest 50 are listed, and `database_matches_truncated` says when there are more. SIMBAD is searched within at least 10 arcsec (`simbad_radius_arcsec`), and `simbad_host` names the host that answered. An empty result therefore does not mean that nothing was ever detected there. An unknown `observatory_key`, or `custom` without coordinates, returns HTTP 422.
+`GET /api/ilmt/followup` reports what was checked for a sky position and gives no verdict. `database_matches` is a cone search of Rubin Scout's own objects table, a limited selection of TNS and ALeRCE objects: ZTF is not queried, the live Fink alerts are not searched, and CHIME/FRB bursts are left out because their positions are only known to arcminutes. Only the nearest 50 are listed, and `database_matches_truncated` says when there are more. SIMBAD is searched within at least 10 arcsec (`simbad_radius_arcsec`), and `simbad_host` names the host that answered. `simbad.type` is SIMBAD's own code and `simbad.type_description` its description. `iau_star` is the nearest star with an IAU name within the same radius, from a stored list and not from SIMBAD, so it also works when SIMBAD does not answer. That list covers 451 named stars, leaves out names approved after 2022-04-04, and gives J2000 positions without proper motion. An empty result therefore does not mean that nothing was ever detected there. An unknown `observatory_key`, or `custom` without coordinates, returns HTTP 422.
 
 **Observatory visibility planning**  
 `GET /api/alerts/{oid}/visibility` computes an hourly altitude curve, astronomical dark window (sun < −18°), peak altitude in darkness, moon separation, and observable flag (target > 30° for ≥1 hr in total during dark time) for any observer location. It covers one night: the one in progress at the site, otherwise the next, or the night starting on a given local date. The dark window and hours are sampled every 5 minutes. When the sun never reaches −18° there is no dark window and no peak altitude. Weather and telescope pointing limits are not considered; the ILMT, for example, only sees a narrow strip through its zenith. Built-in presets:
@@ -193,6 +193,13 @@ If you use Rubin Scout data in research, cite the upstream sources:
 - ZTF: Bellm et al. (2019), PASP, 131, 018002
 - GWTC events: per-event citations specified by the LVK collaboration at gwosc.org
 - SIMBAD: Wenger et al. (2000), A&AS, 143, 9
+
+## Credits
+
+- **IAU star names:** [IAU Catalog of Star Names](https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt), IAU Division C Working Group on Star Names, version 2022-04-04, Creative Commons Attribution, converted to JSON (`backend/app/data/iau_star_names.json`).
+- **SIMBAD:** object data and object type descriptions (`backend/app/data/simbad_object_types.json`) come from [SIMBAD](https://simbad.cds.unistra.fr), operated at CDS, Strasbourg, France: Wenger et al. 2000, A&AS 143, 9, https://doi.org/10.1051/aas:2000332
+
+Naming these sources does not mean that the IAU or CDS endorses Rubin Scout.
 
 ---
 

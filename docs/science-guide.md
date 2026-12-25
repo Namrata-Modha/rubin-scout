@@ -163,7 +163,15 @@ For each ingested object, Rubin Scout queries SIMBAD within 5 arcseconds. This i
 - **3-5 arcseconds:** Possible association, verify visually
 - **Host galaxy matches:** Many transients occur in known galaxies; a match to a galaxy catalog entry is expected for extragalactic transients
 
-**Object type:** the SIMBAD type code is stored as given. If SIMBAD gives none, the type is left empty.
+**Object type:** the SIMBAD type code is stored as given. If SIMBAD gives none, the type is left empty. The planner and the object page show SIMBAD's description with the code beside it, for example "Red Supergiant (s*r)". A code that is not in the stored copy of SIMBAD's type table is shown alone.
+
+## IAU Star Names
+
+The follow-up planner also shows the nearest star with an IAU-approved name, if one lies within the radius searched in SIMBAD, for example "Betelgeuse, 0.2 arcsec away". It is compared by position only.
+
+- **It is not a SIMBAD result.** The names come from a list stored with Rubin Scout, so they also appear when SIMBAD does not answer. The SIMBAD card then still says "SIMBAD unavailable, not checked".
+- **The list is limited.** It covers 451 named stars and leaves out names approved after 2022-04-04. When nothing is shown, the position can still hold a star, even a named one.
+- **Positions are J2000, without proper motion.** A star that moves quickly across the sky is not found at the position where it is seen today. Barnard's Star moves about 10 arcseconds a year.
 
 ## Coordinate Systems
 
@@ -224,6 +232,15 @@ If you use Rubin Scout in published work, please cite:
 - **LIGO/Virgo/KAGRA:** Per event as specified by the LVK collaboration (see GWOSC documentation)
 - **SIMBAD:** Wenger et al. (2000), A&AS, 143, 9
 - **Astropy:** Astropy Collaboration et al. (2022), ApJ, 935, 167
+
+## Credits
+
+- **IAU star names:** [IAU Catalog of Star Names](https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt), IAU Division C Working Group on Star Names, version 2022-04-04, Creative Commons Attribution, converted to JSON (`backend/app/data/iau_star_names.json`).
+- **SIMBAD:** object data and object type descriptions (`backend/app/data/simbad_object_types.json`) come from [SIMBAD](https://simbad.cds.unistra.fr), operated at CDS, Strasbourg, France: Wenger et al. 2000, A&AS 143, 9, https://doi.org/10.1051/aas:2000332
+
+Naming these sources does not mean that the IAU or CDS endorses Rubin Scout.
+
+## Citing Rubin Scout
 
 Rubin Scout itself is open-source software (MIT License) and can be cited via its GitHub repository: https://github.com/Namrata-Modha/rubin-scout
 

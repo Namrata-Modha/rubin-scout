@@ -1,0 +1,913 @@
+{
+ "source": "SIMBAD table otypedef, CDS, Strasbourg (read from the CfA Harvard mirror)",
+ "source_url": "https://simbad.harvard.edu/simbad/sim-tap",
+ "documentation": "https://simbad.cds.unistra.fr/guide/otypes_desc.htx",
+ "reference": "Wenger et al. 2000, A&AS 143, 9",
+ "retrieved": "2026-12-24",
+ "types": {
+  "PCG?": {
+   "description": "Proto Cluster of Galaxies Candidate",
+   "path": "PCG"
+  },
+  "WR?": {
+   "description": "Wolf-Rayet Candidate",
+   "path": "* > Ma* > sg* > s*b > WR*"
+  },
+  "Sy2": {
+   "description": "Seyfert 2 Galaxy",
+   "path": "G > AGN > SyG > Sy2"
+  },
+  "EmO": {
+   "description": "Emission Object",
+   "path": "Opt > EmO"
+  },
+  "Ce?": {
+   "description": "Cepheid Variable Candidate",
+   "path": "* > Ev* > Ce*"
+  },
+  "s?y": {
+   "description": "Yellow Supergiant Candidate",
+   "path": "* > Ma* > sg* > s*y"
+  },
+  "s*y": {
+   "description": "Yellow Supergiant",
+   "path": "* > Ma* > sg* > s*y"
+  },
+  "Lev": {
+   "description": "(Micro)Lensing Event",
+   "path": "grv > Lev"
+  },
+  "ULX": {
+   "description": "Ultra-luminous X-ray Source",
+   "path": "X > ULX"
+  },
+  "gLe": {
+   "description": "Gravitational Lens",
+   "path": "grv > gLS > gLe"
+  },
+  "SN?": {
+   "description": "SuperNova Candidate",
+   "path": "* > SN*"
+  },
+  "Sy1": {
+   "description": "Seyfert 1 Galaxy",
+   "path": "G > AGN > SyG > Sy1"
+  },
+  "Y*O": {
+   "description": "Young Stellar Object",
+   "path": "* > Y*O"
+  },
+  "HVC": {
+   "description": "High-velocity Cloud",
+   "path": "ISM > Cld > HVC"
+  },
+  "HX?": {
+   "description": "High Mass X-ray Binary Candidate",
+   "path": "* > ** > XB* > HXB"
+  },
+  "out": {
+   "description": "Outflow",
+   "path": "* > Y*O > out"
+  },
+  "DNe": {
+   "description": "Dark Cloud (nebula)",
+   "path": "ISM > Cld > DNe"
+  },
+  "bC?": {
+   "description": "beta Cep Variable Candidate",
+   "path": "* > Ma* > bC*"
+  },
+  "bub": {
+   "description": "Bubble",
+   "path": "ISM > bub"
+  },
+  "RNe": {
+   "description": "Reflection Nebula",
+   "path": "ISM > Cld > GNe > RNe"
+  },
+  "gD*": {
+   "description": "gamma Dor Variable",
+   "path": "* > MS* > gD*"
+  },
+  "var": {
+   "description": "Variable source",
+   "path": ""
+  },
+  "EB?": {
+   "description": "Eclipsing Binary Candidate",
+   "path": "* > ** > EB*"
+  },
+  "LeI": {
+   "description": "Gravitationally Lensed Image",
+   "path": "grv > gLS > LeI"
+  },
+  "Pe?": {
+   "description": "Chemically Peculiar Star Candidate",
+   "path": "* > Pe*"
+  },
+  "HII": {
+   "description": "HII Region",
+   "path": "ISM > HII"
+  },
+  "mm": {
+   "description": "Millimetric Radio Source",
+   "path": "Rad > mm"
+  },
+  "IR": {
+   "description": "Infra-Red Source",
+   "path": "IR"
+  },
+  "RC?": {
+   "description": "R CrB Variable Candidate",
+   "path": "* > Pe* > RC*"
+  },
+  "Rad": {
+   "description": "Radio Source",
+   "path": "Rad"
+  },
+  "SFR": {
+   "description": "Star Forming Region",
+   "path": "ISM > SFR"
+  },
+  "Ir*": {
+   "description": "Irregular Variable",
+   "path": "* > V* > Ir*"
+  },
+  "FIR": {
+   "description": "Far-IR source (λ >= 30 µm)",
+   "path": "IR > FIR"
+  },
+  "Sy?": {
+   "description": "Symbiotic Star Candidate",
+   "path": "* > ** > Sy*"
+  },
+  "*": {
+   "description": "Star",
+   "path": "*"
+  },
+  "RV?": {
+   "description": "RV Tauri Variable Candidate",
+   "path": "* > Ev* > RV*"
+  },
+  "RR*": {
+   "description": "RR Lyrae Variable",
+   "path": "* > Ev* > HB* > RR*"
+  },
+  "X": {
+   "description": "X-ray Source",
+   "path": "X"
+  },
+  "C*": {
+   "description": "Carbon Star",
+   "path": "* > Ev* > C*"
+  },
+  "Pl": {
+   "description": "Extra-solar Planet",
+   "path": "* > Pl"
+  },
+  "GrG": {
+   "description": "Group of Galaxies",
+   "path": "GrG"
+  },
+  "SX*": {
+   "description": "SX Phe Variable",
+   "path": "* > MS* > BS* > SX*"
+  },
+  "LXB": {
+   "description": "Low Mass X-ray Binary",
+   "path": "* > ** > XB* > LXB"
+  },
+  "BL?": {
+   "description": "BL Lac Candidate",
+   "path": "G > AGN > QSO > Bla > BLL"
+  },
+  "Psr": {
+   "description": "Pulsar",
+   "path": "* > Ma* > N* > Psr"
+  },
+  "NIR": {
+   "description": "Near-IR Source (λ < 3 µm)",
+   "path": "IR > NIR"
+  },
+  "BS*": {
+   "description": "Blue Straggler",
+   "path": "* > MS* > BS*"
+  },
+  "AB*": {
+   "description": "Asymptotic Giant Branch Star",
+   "path": "* > Ev* > AB*"
+  },
+  "AB?": {
+   "description": "Asymptotic Giant Branch Star Candidate",
+   "path": "* > Ev* > AB*"
+  },
+  "smm": {
+   "description": "Sub-Millimetric Source",
+   "path": "Rad > smm"
+  },
+  "EB*": {
+   "description": "Eclipsing Binary",
+   "path": "* > ** > EB*"
+  },
+  "BH?": {
+   "description": "Black Hole Candidate",
+   "path": "grv > BH"
+  },
+  "LM*": {
+   "description": "Low-mass Star",
+   "path": "* > LM*"
+  },
+  "cC*": {
+   "description": "Classical Cepheid Variable",
+   "path": "* > Ev* > Ce* > cC*"
+  },
+  "glb": {
+   "description": "Globule (low-mass dark cloud)",
+   "path": "ISM > Cld > glb"
+  },
+  "St*": {
+   "description": "Stellar Stream",
+   "path": "As* > St*"
+  },
+  "SBG": {
+   "description": "Starburst Galaxy",
+   "path": "G > SBG"
+  },
+  "vid": {
+   "description": "Underdense Region of the Universe",
+   "path": "vid"
+  },
+  "Ma?": {
+   "description": "Massive Star Candidate",
+   "path": "* > Ma*"
+  },
+  "MGr": {
+   "description": "Moving Group",
+   "path": "As* > MGr"
+  },
+  "El*": {
+   "description": "Ellipsoidal Variable",
+   "path": "* > ** > El*"
+  },
+  "N*": {
+   "description": "Neutron Star",
+   "path": "* > Ma* > N*"
+  },
+  "GlC": {
+   "description": "Globular Cluster",
+   "path": "Cl* > GlC"
+  },
+  "cm": {
+   "description": "Centimetric Radio Source",
+   "path": "Rad > cm"
+  },
+  "PoG": {
+   "description": "Part of a Galaxy",
+   "path": "PoG"
+  },
+  "AGN": {
+   "description": "Active Galaxy Nucleus",
+   "path": "G > AGN"
+  },
+  "Mi?": {
+   "description": "Mira Variable Candidate",
+   "path": "* > Ev* > AB* > Mi*"
+  },
+  "GiC": {
+   "description": "Galaxy towards a Cluster of Galaxies",
+   "path": "G > GiC"
+  },
+  "s?r": {
+   "description": "Red Supergiant Candidate",
+   "path": "* > Ma* > sg* > s*r"
+  },
+  "PN": {
+   "description": "Planetary Nebula",
+   "path": "* > Ev* > PN"
+  },
+  "Cl?": {
+   "description": "Cluster of Stars Candidate",
+   "path": "Cl*"
+  },
+  "CV?": {
+   "description": "Cataclysmic Binary Candidate",
+   "path": "* > ** > CV*"
+  },
+  "SR?": {
+   "description": "SuperNova Remnant Candidate",
+   "path": "ISM > SNR"
+  },
+  "bC*": {
+   "description": "beta Cep Variable",
+   "path": "* > Ma* > bC*"
+  },
+  "sg*": {
+   "description": "Evolved Supergiant",
+   "path": "* > Ma* > sg*"
+  },
+  "BD?": {
+   "description": "Brown Dwarf Candidate",
+   "path": "* > LM* > BD*"
+  },
+  "OH*": {
+   "description": "OH/IR Star",
+   "path": "* > Ev* > OH*"
+  },
+  "LeQ": {
+   "description": "Gravitationally Lensed Image of a Quasar",
+   "path": "grv > gLS > LeI > LeQ"
+  },
+  "UX?": {
+   "description": "Ultra-luminous X-ray Source Candidate",
+   "path": "X > ULX"
+  },
+  "mul": {
+   "description": "Composite Object, Blend",
+   "path": "mul"
+  },
+  "No?": {
+   "description": "Classical Nova Candidate",
+   "path": "* > ** > CV* > No*"
+  },
+  "OpC": {
+   "description": "Open Cluster",
+   "path": "Cl* > OpC"
+  },
+  "V*": {
+   "description": "Variable Star",
+   "path": "* > V*"
+  },
+  "mR": {
+   "description": "Metric Radio Source",
+   "path": "Rad > mR"
+  },
+  "Q?": {
+   "description": "Quasar Candidate",
+   "path": "G > AGN > QSO"
+  },
+  "HB?": {
+   "description": "Horizontal Branch Star Candidate",
+   "path": "* > Ev* > HB*"
+  },
+  "sh": {
+   "description": "Interstellar Shell",
+   "path": "ISM > sh"
+  },
+  "Ma*": {
+   "description": "Massive Star",
+   "path": "* > Ma*"
+  },
+  "PaG": {
+   "description": "Pair of Galaxies",
+   "path": "PaG"
+  },
+  "Em*": {
+   "description": "Emission-line Star",
+   "path": "* > Em*"
+  },
+  "Gl?": {
+   "description": "Globular Cluster Candidate",
+   "path": "Cl* > GlC"
+  },
+  "blu": {
+   "description": "Blue Object",
+   "path": "Opt > blu"
+  },
+  "IG": {
+   "description": "Interacting Galaxies",
+   "path": "IG"
+  },
+  "HS*": {
+   "description": "Hot Subdwarf",
+   "path": "* > Ev* > HS*"
+  },
+  "TT?": {
+   "description": "T Tauri Star Candidate",
+   "path": "* > Y*O > TT*"
+  },
+  "gam": {
+   "description": "Gamma-ray Source",
+   "path": "gam"
+  },
+  "S*?": {
+   "description": "S Star Candidate",
+   "path": "* > Ev* > S*"
+  },
+  "RV*": {
+   "description": "RV Tauri Variable",
+   "path": "* > Ev* > RV*"
+  },
+  "pA?": {
+   "description": "Post-AGB Star Candidate",
+   "path": "* > Ev* > pA*"
+  },
+  "BY?": {
+   "description": "BY Dra Variable Candidate",
+   "path": "* > ** > BY*"
+  },
+  "Ev?": {
+   "description": "Evolved Star Candidate",
+   "path": "* > Ev*"
+  },
+  "ev": {
+   "description": "Transient Event",
+   "path": "ev"
+  },
+  "RB?": {
+   "description": "Red Giant Branch star Candidate",
+   "path": "* > Ev* > RG*"
+  },
+  "Ro?": {
+   "description": "Rotating Variable Candidate",
+   "path": "* > V* > Ro*"
+  },
+  "**?": {
+   "description": "Double or Multiple Star Candidate",
+   "path": "* > **"
+  },
+  "H2G": {
+   "description": "HII Galaxy",
+   "path": "G > H2G"
+  },
+  "GNe": {
+   "description": "Nebula",
+   "path": "ISM > Cld > GNe"
+  },
+  "As?": {
+   "description": "Association of Stars Candidate",
+   "path": "As*"
+  },
+  "OH?": {
+   "description": "OH/IR Star Candidate",
+   "path": "* > Ev* > OH*"
+  },
+  "V*?": {
+   "description": "Variable Star Candidate",
+   "path": "* > V*"
+  },
+  "PN?": {
+   "description": "Planetary Nebula Candidate",
+   "path": "* > Ev* > PN"
+  },
+  "WD*": {
+   "description": "White Dwarf",
+   "path": "* > Ev* > WD*"
+  },
+  "HV*": {
+   "description": "High Velocity Star",
+   "path": "* > HV*"
+  },
+  "Ce*": {
+   "description": "Cepheid Variable",
+   "path": "* > Ev* > Ce*"
+  },
+  "PM*": {
+   "description": "High Proper Motion Star",
+   "path": "* > PM*"
+  },
+  "Mi*": {
+   "description": "Mira Variable",
+   "path": "* > Ev* > AB* > Mi*"
+  },
+  "Pu?": {
+   "description": "Pulsating Variable Candidate",
+   "path": "* > V* > Pu*"
+  },
+  "CGb": {
+   "description": "Cometary Globule / Pillar",
+   "path": "ISM > Cld > CGb"
+  },
+  "Er?": {
+   "description": "Eruptive Variable Candidate",
+   "path": "* > V* > Er*"
+  },
+  "BS?": {
+   "description": "Blue Straggler Candidate",
+   "path": "* > MS* > BS*"
+  },
+  "Ev*": {
+   "description": "Evolved Star",
+   "path": "* > Ev*"
+  },
+  "sg?": {
+   "description": "Evolved Supergiant Candidate",
+   "path": "* > Ma* > sg*"
+  },
+  "QSO": {
+   "description": "Quasar",
+   "path": "G > AGN > QSO"
+  },
+  "N*?": {
+   "description": "Neutron Star Candidate",
+   "path": "* > Ma* > N*"
+  },
+  "RR?": {
+   "description": "RR Lyrae Variable Candidate",
+   "path": "* > Ev* > HB* > RR*"
+  },
+  "G?": {
+   "description": "Galaxy Candidate",
+   "path": "G"
+  },
+  "dS*": {
+   "description": "delta Sct Variable",
+   "path": "* > MS* > dS*"
+  },
+  "UV": {
+   "description": "UV-emission Source",
+   "path": "UV"
+  },
+  "As*": {
+   "description": "Association of Stars",
+   "path": "As*"
+  },
+  "HXB": {
+   "description": "High Mass X-ray Binary",
+   "path": "* > ** > XB* > HXB"
+  },
+  "C*?": {
+   "description": "Carbon Star Candidate",
+   "path": "* > Ev* > C*"
+  },
+  "a2?": {
+   "description": "alpha2 CVn Variable Candidate",
+   "path": "* > Pe* > a2*"
+  },
+  "Er*": {
+   "description": "Eruptive Variable",
+   "path": "* > V* > Er*"
+  },
+  "SCG": {
+   "description": "Supercluster of Galaxies",
+   "path": "SCG"
+  },
+  "LIN": {
+   "description": "LINER-type Active Galaxy Nucleus",
+   "path": "G > AGN > LIN"
+  },
+  "Pl?": {
+   "description": "Extra-solar Planet Candidate",
+   "path": "* > Pl"
+  },
+  "WV*": {
+   "description": "Type II Cepheid Variable",
+   "path": "* > Ev* > WV*"
+  },
+  "BD*": {
+   "description": "Brown Dwarf",
+   "path": "* > LM* > BD*"
+  },
+  "PoC": {
+   "description": "Part of Cloud",
+   "path": "PoC"
+  },
+  "LP?": {
+   "description": "Long-Period Variable Candidate",
+   "path": "* > Ev* > LP*"
+  },
+  "PCG": {
+   "description": "Proto Cluster of Galaxies",
+   "path": "PCG"
+  },
+  "Ae?": {
+   "description": "Herbig Ae/Be Star Candidate",
+   "path": "* > Y*O > Ae*"
+  },
+  "LS?": {
+   "description": "Gravitational Lens System (lens+images) Candidate",
+   "path": "grv > gLS"
+  },
+  "RS*": {
+   "description": "RS CVn Variable",
+   "path": "* > ** > RS*"
+  },
+  "Gr?": {
+   "description": "Group of Galaxies Candidate",
+   "path": "GrG"
+  },
+  "Bz?": {
+   "description": "Blazar Candidate",
+   "path": "G > AGN > QSO > Bla"
+  },
+  "MIR": {
+   "description": "Mid-IR Source (3 to 30 µm)",
+   "path": "IR > MIR"
+  },
+  "Cld": {
+   "description": "Cloud",
+   "path": "ISM > Cld"
+  },
+  "Be?": {
+   "description": "Be Star Candidate",
+   "path": "* > MS* > Be*"
+  },
+  "XB?": {
+   "description": "X-ray Binary Candidate",
+   "path": "* > ** > XB*"
+  },
+  "Pe*": {
+   "description": "Chemically Peculiar Star",
+   "path": "* > Pe*"
+  },
+  "s?b": {
+   "description": "Blue Supergiant Candidate",
+   "path": "* > Ma* > sg* > s*b"
+  },
+  "bCG": {
+   "description": "Blue Compact Galaxy",
+   "path": "G > bCG"
+  },
+  "RC*": {
+   "description": "R CrB Variable",
+   "path": "* > Pe* > RC*"
+  },
+  "rG": {
+   "description": "Radio Galaxy",
+   "path": "G > AGN > rG"
+  },
+  "LX?": {
+   "description": "Low Mass X-ray Binary Candidate",
+   "path": "* > ** > XB* > LXB"
+  },
+  "SyG": {
+   "description": "Seyfert Galaxy",
+   "path": "G > AGN > SyG"
+  },
+  "BY*": {
+   "description": "BY Dra Variable",
+   "path": "* > ** > BY*"
+  },
+  "SB*": {
+   "description": "Spectroscopic Binary",
+   "path": "* > ** > SB*"
+  },
+  "MoC": {
+   "description": "Molecular Cloud",
+   "path": "ISM > Cld > MoC"
+  },
+  "flt": {
+   "description": "Interstellar Filament",
+   "path": "ISM > flt"
+  },
+  "LI?": {
+   "description": "Gravitationally Lensed Image Candidate",
+   "path": "grv > gLS > LeI"
+  },
+  "LP*": {
+   "description": "Long-Period Variable",
+   "path": "* > Ev* > LP*"
+  },
+  "Mas": {
+   "description": "Maser",
+   "path": "Rad > Mas"
+  },
+  "Bla": {
+   "description": "Blazar",
+   "path": "G > AGN > QSO > Bla"
+  },
+  "CV*": {
+   "description": "Cataclysmic Binary",
+   "path": "* > ** > CV*"
+  },
+  "LM?": {
+   "description": "Low-mass Star Candidate",
+   "path": "* > LM*"
+  },
+  "Y*?": {
+   "description": "Young Stellar Object Candidate",
+   "path": "* > Y*O"
+  },
+  "CGG": {
+   "description": "Compact Group of Galaxies",
+   "path": "GrG > CGG"
+  },
+  "gB": {
+   "description": "Gamma-ray Burst",
+   "path": "gam > gB"
+  },
+  "G": {
+   "description": "Galaxy",
+   "path": "G"
+  },
+  "HB*": {
+   "description": "Horizontal Branch Star",
+   "path": "* > Ev* > HB*"
+  },
+  "RS?": {
+   "description": "RS CVn Variable Candidate",
+   "path": "* > ** > RS*"
+  },
+  "pA*": {
+   "description": "Post-AGB Star",
+   "path": "* > Ev* > pA*"
+  },
+  "WD?": {
+   "description": "White Dwarf Candidate",
+   "path": "* > Ev* > WD*"
+  },
+  "Ae*": {
+   "description": "Herbig Ae/Be Star",
+   "path": "* > Y*O > Ae*"
+  },
+  "SC?": {
+   "description": "Supercluster of Galaxies Candidate",
+   "path": "SCG"
+  },
+  "s*r": {
+   "description": "Red Supergiant",
+   "path": "* > Ma* > sg* > s*r"
+  },
+  "?": {
+   "description": "Object of Unknown Nature",
+   "path": ""
+  },
+  "ISM": {
+   "description": "Interstellar Medium Object",
+   "path": "ISM"
+  },
+  "MS*": {
+   "description": "Main Sequence Star",
+   "path": "* > MS*"
+  },
+  "GiP": {
+   "description": "Galaxy in Pair of Galaxies",
+   "path": "G > GiP"
+  },
+  "Opt": {
+   "description": "Optical Source",
+   "path": "Opt"
+  },
+  "Be*": {
+   "description": "Be Star",
+   "path": "* > MS* > Be*"
+  },
+  "No*": {
+   "description": "Classical Nova",
+   "path": "* > ** > CV* > No*"
+  },
+  "BLL": {
+   "description": "BL Lac",
+   "path": "G > AGN > QSO > Bla > BLL"
+  },
+  "SNR": {
+   "description": "SuperNova Remnant",
+   "path": "ISM > SNR"
+  },
+  "err": {
+   "description": "Not an Object (Error, Artefact, ...)",
+   "path": "err"
+  },
+  "HI": {
+   "description": "HI (21cm) Source",
+   "path": "Rad > HI"
+  },
+  "XB*": {
+   "description": "X-ray Binary",
+   "path": "* > ** > XB*"
+  },
+  "Or*": {
+   "description": "Orion Variable",
+   "path": "* > Y*O > Or*"
+  },
+  "LeG": {
+   "description": "Gravitationally Lensed Image of a Galaxy",
+   "path": "grv > gLS > LeI > LeG"
+  },
+  "Pu*": {
+   "description": "Pulsating Variable",
+   "path": "* > V* > Pu*"
+  },
+  "S*": {
+   "description": "S Star",
+   "path": "* > Ev* > S*"
+  },
+  "of?": {
+   "description": "Outflow Candidate",
+   "path": "* > Y*O > out"
+  },
+  "HS?": {
+   "description": "Hot Subdwarf Candidate",
+   "path": "* > Ev* > HS*"
+  },
+  "Le?": {
+   "description": "Gravitational Lens Candidate",
+   "path": "grv > gLS > gLe"
+  },
+  "C?G": {
+   "description": "Cluster of Galaxies Candidate",
+   "path": "ClG"
+  },
+  "HH": {
+   "description": "Herbig-Haro Object",
+   "path": "* > Y*O > out > HH"
+  },
+  "a2*": {
+   "description": "alpha2 CVn Variable",
+   "path": "* > Pe* > a2*"
+  },
+  "MS?": {
+   "description": "Main Sequence Star Candidate",
+   "path": "* > MS*"
+  },
+  "TT*": {
+   "description": "T Tauri Star",
+   "path": "* > Y*O > TT*"
+  },
+  "grv": {
+   "description": "Gravitational Source",
+   "path": "grv"
+  },
+  "Sy*": {
+   "description": "Symbiotic Star",
+   "path": "* > ** > Sy*"
+  },
+  "GiG": {
+   "description": "Galaxy towards a Group of Galaxies",
+   "path": "G > GiG"
+  },
+  "cor": {
+   "description": "Dense Core",
+   "path": "ISM > cor"
+  },
+  "BiC": {
+   "description": "Brightest Galaxy in a Cluster (BCG)",
+   "path": "G > GiC > BiC"
+  },
+  "SN*": {
+   "description": "SuperNova",
+   "path": "* > SN*"
+  },
+  "BH": {
+   "description": "Black Hole",
+   "path": "grv > BH"
+  },
+  "s*b": {
+   "description": "Blue Supergiant",
+   "path": "* > Ma* > sg* > s*b"
+  },
+  "El?": {
+   "description": "Ellipsoidal Variable Candidate",
+   "path": "* > ** > El*"
+  },
+  "ClG": {
+   "description": "Cluster of Galaxies",
+   "path": "ClG"
+  },
+  "AG?": {
+   "description": "Active Galaxy Nucleus Candidate",
+   "path": "G > AGN"
+  },
+  "GWE": {
+   "description": "Gravitational Wave Event",
+   "path": "grv > GWE"
+  },
+  "gLS": {
+   "description": "Gravitational Lens System (lens+images)",
+   "path": "grv > gLS"
+  },
+  "reg": {
+   "description": "Region defined in the Sky",
+   "path": "reg"
+  },
+  "Cl*": {
+   "description": "Cluster of Stars",
+   "path": "Cl*"
+  },
+  "WR*": {
+   "description": "Wolf-Rayet",
+   "path": "* > Ma* > sg* > s*b > WR*"
+  },
+  "**": {
+   "description": "Double or Multiple Star",
+   "path": "* > **"
+  },
+  "rB": {
+   "description": "Radio Burst",
+   "path": "Rad > rB"
+  },
+  "RG*": {
+   "description": "Red Giant Branch star",
+   "path": "* > Ev* > RG*"
+  },
+  "EmG": {
+   "description": "Emission-line galaxy",
+   "path": "G > EmG"
+  },
+  "WV?": {
+   "description": "Type II Cepheid Variable Candidate",
+   "path": "* > Ev* > WV*"
+  },
+  "LSB": {
+   "description": "Low Surface Brightness Galaxy",
+   "path": "G > LSB"
+  },
+  "SB?": {
+   "description": "Spectroscopic Binary Candidate",
+   "path": "* > ** > SB*"
+  },
+  "Ro*": {
+   "description": "Rotating Variable",
+   "path": "* > V* > Ro*"
+  }
+ }
+}

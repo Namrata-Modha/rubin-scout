@@ -11,6 +11,7 @@ import {
   formatTimeSince,
   formatFirstSeen,
 } from "../lib/cosmos";
+import { simbadTypeLabel } from "../lib/simbad";
 import { hasRealScore, isTnsClassified, sourceKey, FRB_CATALOG_STATUS } from "../lib/scores";
 
 // Helper function to generate Legacy Survey cutout URLs
@@ -214,7 +215,10 @@ export default function AlertDetail() {
           <p className="text-sm text-white/40">
             This object is near <span className="text-white/70">{obj.cross_match_name}</span>
             {obj.cross_match_type && (
-              <span> (classified as {obj.cross_match_type} in SIMBAD)</span>
+              <span>
+                , classified in SIMBAD as{" "}
+                {simbadTypeLabel(obj.cross_match_type, obj.cross_match_type_description)}
+              </span>
             )}
           </p>
         </div>

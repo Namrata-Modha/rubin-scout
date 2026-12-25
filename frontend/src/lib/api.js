@@ -168,6 +168,8 @@ export function ilmtFollowupPath({
  * (position-matched ones separate from those with no position to compare), and
  * visibility for the night in progress at the observatory, otherwise the next.
  * simbad_status is "match", "no_match" or "unavailable" (not checked).
+ * iau_star is the nearest IAU-named star from a stored list, or null; it is not
+ * a SIMBAD result.
  *
  * @param {object} opts
  * @param {number} opts.ra - Right Ascension in degrees

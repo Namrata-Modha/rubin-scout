@@ -45,6 +45,7 @@ logs/
 !package-lock.json
 !tsconfig.json
 !vercel.json
+!backend/app/data/*.json
 
 # Docker
 docker-compose.override.yml

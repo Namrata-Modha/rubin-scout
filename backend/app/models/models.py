@@ -21,6 +21,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, relationship
 
+from app.utils.simbad_types import simbad_type_description
+
 
 class Base(DeclarativeBase):
     pass
@@ -123,6 +125,8 @@ class Object(Base):
     probabilities = relationship("ClassificationProbability", back_populates="object", cascade="all, delete-orphan")
 
     def to_dict(self):
+        # Older rows hold "unknown" where the type was never fetched.
+        simbad_type = None if self.cross_match_type == "unknown" else self.cross_match_type
         return {
             "oid": self.oid,
             "ra": self.ra,
@@ -142,10 +146,8 @@ class Object(Base):
                 self.sub_classification, self.classifier_name,
             ),
             "cross_match_name": self.cross_match_name,
-            # Older rows hold "unknown" where the type was never fetched.
-            "cross_match_type": (
-                None if self.cross_match_type == "unknown" else self.cross_match_type
-            ),
+            "cross_match_type": simbad_type,
+            "cross_match_type_description": simbad_type_description(simbad_type),
             "host_galaxy_name": self.host_galaxy_name,
             "host_galaxy_redshift": self.host_galaxy_redshift,
             "dispersion_measure": self.dispersion_measure,

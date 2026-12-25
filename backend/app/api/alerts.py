@@ -50,6 +50,8 @@ from app.models.models import (  # noqa: E402
 from app.security import limiter  # noqa: E402
 from app.utils.constellations import add_constellation  # noqa: E402
 from app.utils.observatories import OBSERVATORY_PRESETS  # noqa: E402
+from app.utils.simbad_types import simbad_type_description  # noqa: E402
+from app.utils.star_names import nearest_named_star  # noqa: E402
 from app.validation import validate_classification, validate_oid  # noqa: E402
 
 # MJD epoch (1858-11-17 00:00:00 UTC) — used for MJD↔datetime conversion
@@ -558,8 +560,14 @@ async def ilmt_followup(
     simbad_status is "match", "no_match" or "unavailable". When no SIMBAD host
     answers, simbad is null, simbad_status is "unavailable" and simbad_message
     says it was not checked. simbad_radius_arcsec is the radius searched, which is
-    at least 10 even when radius_arcsec is smaller. simbad_host is the host that answered, and type is
-    null when SIMBAD gives none.
+    at least 10 even when radius_arcsec is smaller. simbad_host is the host that answered. type is
+    SIMBAD's own code, null when it gives none; type_description is SIMBAD's
+    wording for it, null for a code not in the stored table.
+
+    iau_star is the nearest star with an IAU name within simbad_radius_arcsec, or
+    null. It comes from a stored list of 451 stars (names approved up to
+    2022-04-04, J2000 positions without proper motion), not from SIMBAD, so it
+    is filled in even when simbad_status is "unavailable" and never changes it.
 
     gw_coincidence lists only events whose sky region was compared with this
     position and contains it. gw_not_compared lists events in the same time
@@ -692,6 +700,7 @@ async def ilmt_followup(
         simbad = {
             "name": simbad_answer.match["name"],
             "type": simbad_answer.match["otype"],
+            "type_description": simbad_type_description(simbad_answer.match["otype"]),
             "distance_arcsec": simbad_answer.match["distance_arcsec"],
         }
 
@@ -733,6 +742,7 @@ async def ilmt_followup(
         "simbad_message": None if simbad_answer else SIMBAD_UNAVAILABLE_MESSAGE,
         "simbad_host": simbad_answer.host if simbad_answer else None,
         "simbad_radius_arcsec": simbad_radius,
+        "iau_star": nearest_named_star(ra, dec, simbad_radius),
         "gw_coincidence": gw_coincidence,
         "gw_not_compared": gw_not_compared,
         "visibility": visibility,
