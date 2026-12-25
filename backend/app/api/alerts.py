@@ -12,7 +12,8 @@ Security:
 import asyncio
 import logging
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from itertools import groupby
 from typing import Optional
 
 import astropy.units as u
@@ -32,7 +33,7 @@ iers.conf.auto_download = False
 iers.conf.auto_max_age = None
 
 from app.database import get_db  # noqa: E402
-from app.enrichment.crossmatch import EnrichmentService  # noqa: E402
+from app.enrichment.crossmatch import EnrichmentService, SimbadUnavailable  # noqa: E402
 from app.models.models import ClassificationProbability, Detection, GWEvent, Object  # noqa: E402
 from app.security import limiter  # noqa: E402
 from app.utils.constellations import add_constellation  # noqa: E402
@@ -94,84 +95,130 @@ async def get_recent_alerts(
     }
 
 
+# Sampling step for a night. The dark window, the peak altitude and the
+# observable hours are therefore good to about this many minutes.
+_VISIBILITY_STEP_MINUTES = 5
+_STEPS_PER_HOUR = 60 // _VISIBILITY_STEP_MINUTES
+_DARK_SUN_ALTITUDE = -18.0
+_MIN_TARGET_ALTITUDE = 30.0
+
+
+def _night_samples(local_date: date, lon: float, location: EarthLocation):
+    """
+    Sample the night that starts on local_date at longitude lon.
+
+    The samples run for 24 hours from local mean solar noon, so they hold one
+    whole night and never parts of two. "Local" means solar time, not the civil
+    time zone, which cannot be derived from coordinates alone. The start is
+    rounded down to a whole UTC hour to keep the hourly samples on the hour.
+
+    Returns:
+        (UTC datetimes, AltAz frames, Sun altitudes in degrees)
+    """
+    noon = datetime(
+        local_date.year, local_date.month, local_date.day, 12, tzinfo=timezone.utc
+    ) - timedelta(hours=lon / 15)
+    start = noon.replace(minute=0, second=0, microsecond=0)
+    times = [
+        start + timedelta(minutes=_VISIBILITY_STEP_MINUTES * i)
+        for i in range(24 * _STEPS_PER_HOUR + 1)
+    ]
+    # scale='utc' avoids the UT1 lookup that would trigger an IERS download
+    frames = AltAz(
+        obstime=Time([t.replace(tzinfo=None).isoformat() for t in times], scale="utc"),
+        location=location,
+    )
+    # get_sun uses a fast analytical formula, no ephemeris download needed
+    return times, frames, get_sun(frames.obstime).transform_to(frames).alt.deg
+
+
+def _longest_run(flags) -> list[int]:
+    """Indices of the longest unbroken run of true values ([] if there is none)."""
+    best: list[int] = []
+    for value, group in groupby(range(len(flags)), key=lambda i: bool(flags[i])):
+        run = list(group)
+        if value and len(run) > len(best):
+            best = run
+    return best
+
+
 def _compute_visibility(ra: float, dec: float, lat: float, lon: float, elevation: float, date_str: Optional[str]) -> dict:
     """
-    Compute tonight's visibility for a sky target from an observer location.
+    Compute one night's visibility for a sky target from an observer location.
     Runs synchronously; call via asyncio.to_thread to avoid blocking.
+
+    With date_str, that is the night starting on that local (solar) date.
+    Without it, the night in progress, otherwise the next one. A night counts
+    as in progress until its darkness ends, or until sunrise at a site where the
+    Sun does not reach 18 degrees below the horizon.
+
+    dark_start, dark_end and max_altitude (the peak during darkness) are None
+    when the night has no astronomical darkness. observable_hours is then 0.
 
     Uses only built-in astropy ephemerides (no runtime data downloads).
     """
-    if date_str:
-        try:
-            base_date = datetime.fromisoformat(date_str).replace(tzinfo=timezone.utc)
-        except ValueError:
-            base_date = datetime.now(timezone.utc)
-    else:
-        base_date = datetime.now(timezone.utc)
-
-    # Build 25 hourly time steps covering tonight (midnight UTC → next midnight)
-    start_of_night = base_date.replace(hour=0, minute=0, second=0, microsecond=0)
-    times_utc = [start_of_night + timedelta(hours=h) for h in range(25)]
-    # scale='utc' avoids the UT1 lookup that would trigger an IERS download
-    # times_ap = Time([t.isoformat() for t in times_utc], scale="utc")
-    times_ap = Time(
-        [t.replace(tzinfo=None).isoformat() for t in times_utc],
-        scale="utc"
-    )
-
     location = EarthLocation.from_geodetic(
         lon=lon * u.deg, lat=lat * u.deg, height=elevation * u.m
     )
-    altaz_frames = AltAz(obstime=times_ap, location=location)
+
+    local_date = None
+    if date_str:
+        try:
+            local_date = datetime.fromisoformat(date_str).date()
+        except ValueError:
+            pass  # unreadable date: use the current night
+
+    if local_date is not None:
+        times, frames, sun_alts = _night_samples(local_date, lon, location)
+    else:
+        now = datetime.now(timezone.utc)
+        today = (now + timedelta(hours=lon / 15)).date()
+        # Before local noon the night that began yesterday may still be going.
+        times, frames, sun_alts = _night_samples(today - timedelta(days=1), lon, location)
+        night = _longest_run(sun_alts < _DARK_SUN_ALTITUDE) or _longest_run(sun_alts < 0)
+        if not night or now > times[night[-1]]:
+            times, frames, sun_alts = _night_samples(today, lon, location)
+
+    dark = _longest_run(sun_alts < _DARK_SUN_ALTITUDE)
 
     target = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
-    target_alts = target.transform_to(altaz_frames).alt.deg
-
-    # get_sun uses a fast analytical formula — no ephemeris download needed
-    sun_alts = get_sun(times_ap).transform_to(altaz_frames).alt.deg
+    target_alts = target.transform_to(frames).alt.deg
 
     # Moon: use the built-in low-precision ephemeris so no JPL data is fetched.
     # ephemeris='builtin' is always available; it's accurate to ~1 arcmin.
     moon_sep = None
     try:
-        midtime = times_ap[12]
+        midtime = frames.obstime[dark[len(dark) // 2] if dark else len(times) // 2]
         moon = get_body("moon", midtime, location, ephemeris="builtin")
-        moon_sep = round(float(target.separation(moon).deg), 1)
+        # Measured in the Moon's frame, as seen from the site. The other way
+        # round astropy gives the Moon's direction from the solar system's centre.
+        moon_sep = round(float(moon.separation(target).deg), 1)
     except Exception as exc:
         logger.warning("Moon position calculation failed, omitting: %s", exc)
 
-    # Astronomical dark time: sun below −18 deg
-    dark_start = None
-    dark_end = None
-    for t, sun_alt in zip(times_utc, sun_alts):
-        if float(sun_alt) < -18:
-            if dark_start is None:
-                dark_start = t
-            dark_end = t
-
-    # Observable: target exceeds 30 deg during dark time for at least 1 hour
-    observable_hours = sum(
-        1 for t, alt, sun_alt in zip(times_utc, target_alts, sun_alts)
-        if float(sun_alt) < -18 and float(alt) > 30
-    )
+    # Time above the limit in darkness: steps with both ends inside, so the
+    # total never exceeds the dark window.
+    up = [i for i in dark if target_alts[i] > _MIN_TARGET_ALTITUDE]
+    observable_steps = sum(1 for i, j in zip(up, up[1:]) if j == i + 1)
 
     hourly_altitudes = [
         {
-            "time": t.isoformat(),
-            "altitude": round(float(alt), 2),
-            "sun_altitude": round(float(sun_alt), 2),
+            "time": times[i].isoformat(),
+            "altitude": round(float(target_alts[i]), 2),
+            "sun_altitude": round(float(sun_alts[i]), 2),
         }
-        for t, alt, sun_alt in zip(times_utc, target_alts, sun_alts)
+        for i in range(0, len(times), _STEPS_PER_HOUR)
     ]
 
     return {
         "hourly_altitudes": hourly_altitudes,
-        "dark_start": dark_start.isoformat() if dark_start else None,
-        "dark_end": dark_end.isoformat() if dark_end else None,
+        "dark_start": times[dark[0]].isoformat() if dark else None,
+        "dark_end": times[dark[-1]].isoformat() if dark else None,
         "moon_separation": moon_sep,
-        "observable": observable_hours >= 1,
-        "max_altitude": round(float(max(target_alts)), 1),
-        "observable_hours": observable_hours,
+        # Observable: above 30 degrees in darkness for at least 1 hour in total
+        "observable": observable_steps >= _STEPS_PER_HOUR,
+        "max_altitude": round(float(max(target_alts[i] for i in dark)), 1) if dark else None,
+        "observable_hours": round(observable_steps / _STEPS_PER_HOUR, 1),
     }
 
 
@@ -183,10 +230,14 @@ async def get_visibility(
     lat: float = Query(..., ge=-90, le=90, description="Observer latitude (degrees N)"),
     lon: float = Query(..., ge=-180, le=180, description="Observer longitude (degrees E)"),
     elevation: float = Query(0.0, ge=-500, le=5000, description="Observer elevation (metres)"),
-    date: Optional[str] = Query(None, description="ISO date string (UTC). Defaults to tonight."),
+    date: Optional[str] = Query(
+        None,
+        description="ISO date (local solar date at the site) on which the night starts. "
+                    "Defaults to the night in progress, otherwise the next one.",
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    """Compute tonight's visibility for a transient from a given observer location."""
+    """Compute one night's visibility for a transient from a given observer location."""
     try:
         oid = validate_oid(oid)
     except ValueError:
@@ -368,19 +419,11 @@ async def list_classifications(request: Request, db: AsyncSession = Depends(get_
 
 
 # ---------------------------------------------------------------------------
-# ILMT: Devasthal follow-up planning endpoint
+# Follow-up planning endpoint
 # ---------------------------------------------------------------------------
 
-# Transient types that bump priority
-_PRIORITY_CLASSES = {"KN", "TDE", "SLSN", "FRB"}
-
-# SIMBAD object types that indicate a well-catalogued, stable source
-_KNOWN_STABLE_TYPES = {
-    "Star", "s", "*", "**", "V*", "RR*", "EB*",   # stellar
-    "Galaxy", "GiG", "BiC", "ClG", "GrG",          # galaxies / clusters
-    "QSO", "AGN", "Sy1", "Sy2",                    # active nuclei (non-transient)
-    "PN", "HII", "Neb",                            # nebulae
-}
+SIMBAD_UNAVAILABLE_MESSAGE = "SIMBAD unavailable, not checked"
+GW_NOT_COMPARED_NOTE = "happened in the previous 30 days; sky position not compared"
 
 
 def _mjd_to_datetime(mjd: float) -> datetime:
@@ -402,91 +445,47 @@ def _gw_sky_separation_deg(ra1: float, dec1: float, ra2: float, dec2: float) -> 
     return math.degrees(math.acos(max(-1.0, min(1.0, cos_sep))))
 
 
-def _build_recommendation(
-    ztf_history: list[dict],
-    simbad: Optional[dict],
-    gw_coincidence: list[dict],
-    visibility: dict,
-) -> tuple[str, str]:
+def _match_gw_events(
+    ra: float, dec: float, events: list[GWEvent]
+) -> tuple[list[dict], list[dict]]:
     """
-    Derive a recommendation code and plain-English reason.
+    Split GW events from the time window by what is known about their position.
 
     Returns:
-        (recommendation, recommendation_reason)
+        (coincidences, not_compared). Coincidences are events whose sky region
+        was compared with (ra, dec) and contains it. not_compared holds events
+        with no usable sky region: they share the time window and nothing else.
+        Events compared and found elsewhere on the sky are in neither list.
     """
-    has_new_activity = any(r["new_activity"] for r in ztf_history)
-    has_priority_class = any(
-        r.get("classification") in _PRIORITY_CLASSES for r in ztf_history
-    )
-    is_observable = visibility.get("observable", False)
-    has_gw = bool(gw_coincidence)
+    coincidences = []
+    not_compared = []
+    for gw in events:
+        props = gw.properties or {}
+        ra_center = props.get("ra_center")
+        dec_center = props.get("dec_center")
+        area_90 = props.get("area_90_deg2")
+        summary = {
+            "superevent_id": gw.superevent_id,
+            "event_time": gw.event_time.isoformat() if gw.event_time else None,
+            "far": gw.far,
+            "classification": gw.classification or {},
+        }
 
-    # --- PRIORITY_FOLLOWUP ---
-    if has_gw:
-        gw_ids = ", ".join(g["superevent_id"] for g in gw_coincidence)
-        return (
-            "PRIORITY_FOLLOWUP",
-            f"Sky position is coincident with gravitational wave event(s) {gw_ids} "
-            "within the 30-day post-merger window. Multi-messenger follow-up is strongly recommended.",
-        )
+        if ra_center is None or dec_center is None or not area_90:
+            not_compared.append({**summary, "note": GW_NOT_COMPARED_NOTE})
+            continue
 
-    if has_new_activity and has_priority_class:
-        cls = next(r["classification"] for r in ztf_history if r.get("classification") in _PRIORITY_CLASSES)
-        obs_note = "Target is observable from Devasthal tonight." if is_observable else "Note: target is NOT observable from Devasthal tonight."
-        return (
-            "PRIORITY_FOLLOWUP",
-            f"ZTF reports new activity after the query epoch for a {cls} candidate. "
-            f"{obs_note} Prompt spectroscopic follow-up advised.",
-        )
-
-    if has_new_activity and is_observable:
-        return (
-            "PRIORITY_FOLLOWUP",
-            "New ZTF detections post-date the query epoch and the target is observable "
-            "from Devasthal tonight. Schedule ILMT/ARIES observations.",
-        )
-
-    # --- LIKELY_KNOWN ---
-    if simbad and simbad.get("type") in _KNOWN_STABLE_TYPES:
-        pre_only = all(r["pre_existing"] and not r["new_activity"] for r in ztf_history) if ztf_history else True
-        if pre_only:
-            dist = simbad.get("distance_arcsec")
-            # The separation is None when SIMBAD returned no usable position.
-            separation = f", separation: {dist:.1f}\"" if dist is not None else ""
-            return (
-                "LIKELY_KNOWN",
-                f"SIMBAD identifies this position as {simbad['name']} "
-                f"(type: {simbad['type']}{separation}). "
-                "All ZTF detections pre-date the query epoch — this is likely a catalogued source, not a new transient.",
-            )
-
-    if ztf_history and all(r["pre_existing"] and not r["new_activity"] for r in ztf_history):
-        return (
-            "LIKELY_KNOWN",
-            "All ZTF detections pre-date the query epoch with no recent activity. "
-            "This source was already active before the ILMT observation window.",
-        )
-
-    # --- NEEDS_MORE_DATA ---
-    if not ztf_history and not simbad:
-        return (
-            "NEEDS_MORE_DATA",
-            "No ZTF history and no SIMBAD counterpart within the search radius. "
-            "The position is uncharacterised — additional multi-band imaging is needed to classify.",
-        )
-
-    if not is_observable:
-        return (
-            "NEEDS_MORE_DATA",
-            "ZTF history is present but the target is not observable from Devasthal tonight. "
-            "Re-evaluate when the target rises above 30° during dark time.",
-        )
-
-    return (
-        "NEEDS_MORE_DATA",
-        "Insufficient evidence to recommend priority follow-up. "
-        "Monitor for new detections and check classification probability.",
-    )
+        # Approximate 90% credible region as a disk of equivalent area
+        credible_radius_deg = math.sqrt(float(area_90) / math.pi)
+        separation_deg = _gw_sky_separation_deg(ra, dec, float(ra_center), float(dec_center))
+        if separation_deg <= credible_radius_deg:
+            coincidences.append({
+                **summary,
+                "separation_deg": round(separation_deg, 2),
+                "credible_radius_deg": round(credible_radius_deg, 2),
+                "localized": True,
+            })
+    return coincidences, not_compared
 
 
 @router.get("/ilmt/followup")
@@ -509,22 +508,44 @@ async def ilmt_followup(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    ILMT follow-up planning for a sky position observed at a given epoch.
+    Facts about a sky position for follow-up planning. No verdict is given.
 
-    Returns ZTF transient history, SIMBAD cross-match, gravitational wave
-    coincidences, visibility for the requested observatory tonight, and a
-    follow-up recommendation for the ARIES/ILMT team.
+    database_matches: objects stored in Rubin Scout's database within the search
+    radius, from TNS and ALeRCE. It is a limited selection: ZTF is not queried,
+    and the live Fink alerts are not searched. CHIME/FRB bursts are left out
+    because their positions are only known to arcminutes. broker_source says
+    where each row came from; alerce_url is null for rows not from ALeRCE.
+    pre_existing and new_activity only compare the stored first and last
+    detection dates with mjd. False does not mean the source was quiet.
+
+    simbad_status is "match", "no_match" or "unavailable". When no SIMBAD host
+    answers, simbad is null, simbad_status is "unavailable" and simbad_message
+    says it was not checked.
+
+    gw_coincidence lists only events whose sky region was compared with this
+    position and contains it. gw_not_compared lists events in the same time
+    window that have no sky position to compare. Events GWOSC no longer serves
+    (retired_at set) are in neither. No ingested GW event carries a sky position
+    yet.
+
+    visibility covers the night in progress at the observatory, otherwise the
+    next one. It depends on when the request is made, not on mjd.
 
     The observatory defaults to Devasthal (ARIES/ILMT). Pass observatory_key
     to use a different preset from /api/observatories, or observatory_key=custom
-    together with obs_lat, obs_lon, obs_elevation for a custom site.
+    together with obs_lat and obs_lon (and optionally obs_elevation) for a
+    custom site. Anything else is a 422.
     """
     query_dt = _mjd_to_datetime(mjd)
     radius_meters = radius_arcsec * 30.87  # 1 arcsec ≈ 30.87 m on the geoid
 
     # Resolve the observatory for visibility computation.
-    # Default is "devasthal" (set by the Query default above).
-    if observatory_key == "custom" and obs_lat is not None and obs_lon is not None:
+    if observatory_key == "custom":
+        if obs_lat is None or obs_lon is None:
+            raise HTTPException(
+                status_code=422,
+                detail="observatory_key=custom needs both obs_lat and obs_lon",
+            )
         vis_lat, vis_lon, vis_elevation = obs_lat, obs_lon, obs_elevation
         vis_observatory_name = "Custom location"
     elif observatory_key in OBSERVATORY_PRESETS:
@@ -532,18 +553,19 @@ async def ilmt_followup(
         vis_lat, vis_lon, vis_elevation = _obs["lat"], _obs["lon"], _obs["elevation_m"]
         vis_observatory_name = _obs["name"]
     else:
-        # Unknown key — fall back to Devasthal gracefully
-        _obs = OBSERVATORY_PRESETS["devasthal"]
-        vis_lat, vis_lon, vis_elevation = _obs["lat"], _obs["lon"], _obs["elevation_m"]
-        vis_observatory_name = _obs["name"]
+        raise HTTPException(
+            status_code=422,
+            detail="Unknown observatory_key. Use 'custom' or one of: "
+                   + ", ".join(OBSERVATORY_PRESETS),
+        )
 
     # ------------------------------------------------------------------
-    # 1. ZTF history — spatial cone search on the objects table
+    # 1. Cone search of our own objects table (ZTF itself is not queried)
     # ------------------------------------------------------------------
-    ztf_result = await db.execute(
+    match_result = await db.execute(
         text("""
             SELECT oid, ra, dec, classification, classification_probability,
-                   first_detection, last_detection, n_detections, alert_url,
+                   first_detection, last_detection, n_detections, broker_source,
                    ST_Distance(
                        position,
                        ST_SetSRID(ST_MakePoint(:ra, :dec), 4326)::geography
@@ -559,16 +581,19 @@ async def ilmt_followup(
         """),
         {"ra": ra, "dec": dec, "radius_meters": radius_meters},
     )
-    ztf_rows = ztf_result.fetchall()
 
-    ztf_history = []
-    for row in ztf_rows:
+    database_matches = []
+    for row in match_result.fetchall():
+        # The stored spelling varies by writer ("alerce", "ALeRCE").
+        source = (row.broker_source or "").lower()
+        if source == "chimefrb":
+            continue
         first_det_mjd = _datetime_to_mjd(row.first_detection) if row.first_detection else None
         last_det_mjd = _datetime_to_mjd(row.last_detection) if row.last_detection else None
         pre_existing = (first_det_mjd is not None) and (first_det_mjd < mjd)
         new_activity = (last_det_mjd is not None) and (last_det_mjd > mjd)
         oid = row.oid
-        ztf_history.append({
+        database_matches.append({
             "oid": oid,
             "ra": row.ra,
             "dec": row.dec,
@@ -580,25 +605,34 @@ async def ilmt_followup(
             "n_detections": row.n_detections,
             "pre_existing": pre_existing,
             "new_activity": new_activity,
-            "alerce_url": f"https://alerce.online/object/{oid}",
+            "broker_source": row.broker_source,
+            "alerce_url": f"https://alerce.online/object/{oid}" if source == "alerce" else None,
         })
 
     # ------------------------------------------------------------------
-    # 2 & 4. SIMBAD cross-match + Devasthal visibility — run concurrently
+    # 2 & 4. SIMBAD cross-match + visibility — run concurrently
     # ------------------------------------------------------------------
     enrichment = EnrichmentService()
 
-    simbad_task = asyncio.to_thread(
-        enrichment._query_simbad, ra, dec, max(radius_arcsec, 10.0)
-    )
+    async def query_simbad() -> tuple[Optional[dict], bool]:
+        """(match or None, whether SIMBAD answered)."""
+        try:
+            return await asyncio.to_thread(
+                enrichment._query_simbad, ra, dec, max(radius_arcsec, 10.0)
+            ), True
+        except SimbadUnavailable:
+            return None, False  # each host's failure is already logged
+
     visibility_task = asyncio.to_thread(
         _compute_visibility,
         ra, dec,
         vis_lat, vis_lon, vis_elevation,
-        None,  # tonight
+        None,  # the night in progress, otherwise the next
     )
 
-    simbad_raw, vis_full = await asyncio.gather(simbad_task, visibility_task)
+    (simbad_raw, simbad_checked), vis_full = await asyncio.gather(
+        query_simbad(), visibility_task
+    )
 
     # Reformat SIMBAD result
     simbad = None
@@ -608,9 +642,13 @@ async def ilmt_followup(
             "type": simbad_raw.get("otype"),
             "distance_arcsec": simbad_raw.get("distance_arcsec"),
         }
+    if not simbad_checked:
+        simbad_status = "unavailable"
+    else:
+        simbad_status = "match" if simbad else "no_match"
 
     # Strip the verbose hourly array from visibility — callers only need the summary
-    visibility_devasthal = {
+    visibility = {
         "observatory_name": vis_observatory_name,
         "observable": vis_full.get("observable"),
         "max_altitude": vis_full.get("max_altitude"),
@@ -621,54 +659,17 @@ async def ilmt_followup(
     }
 
     # ------------------------------------------------------------------
-    # 3. GW coincidence — events within 30 days before the query epoch
+    # 3. GW events within 30 days before the query epoch
     # ------------------------------------------------------------------
     gw_window_start = query_dt - timedelta(days=30)
     gw_result = await db.execute(
         select(GWEvent).where(
             GWEvent.event_time >= gw_window_start,
             GWEvent.event_time <= query_dt,
+            GWEvent.retired_at.is_(None),  # GWOSC no longer serves these
         )
     )
-    gw_events_nearby = gw_result.scalars().all()
-
-    gw_coincidence = []
-    for gw in gw_events_nearby:
-        props = gw.properties or {}
-        ra_center = props.get("ra_center")
-        dec_center = props.get("dec_center")
-        area_90 = props.get("area_90_deg2")
-
-        within_region = False
-        separation_deg = None
-        credible_radius_deg = None
-
-        if ra_center is not None and dec_center is not None and area_90:
-            # Approximate 90% credible region as a disk of equivalent area
-            credible_radius_deg = math.sqrt(float(area_90) / math.pi)
-            separation_deg = _gw_sky_separation_deg(ra, dec, float(ra_center), float(dec_center))
-            within_region = separation_deg <= credible_radius_deg
-        else:
-            # No skymap — include all temporally coincident events flagged as unlocalized
-            within_region = True
-
-        if within_region:
-            gw_coincidence.append({
-                "superevent_id": gw.superevent_id,
-                "event_time": gw.event_time.isoformat() if gw.event_time else None,
-                "far": gw.far,
-                "classification": gw.classification or {},
-                "separation_deg": round(separation_deg, 2) if separation_deg is not None else None,
-                "credible_radius_deg": round(credible_radius_deg, 2) if credible_radius_deg is not None else None,
-                "localized": ra_center is not None,
-            })
-
-    # ------------------------------------------------------------------
-    # 5. Recommendation engine
-    # ------------------------------------------------------------------
-    recommendation, recommendation_reason = _build_recommendation(
-        ztf_history, simbad, gw_coincidence, visibility_devasthal
-    )
+    gw_coincidence, gw_not_compared = _match_gw_events(ra, dec, gw_result.scalars().all())
 
     return {
         "query": {
@@ -677,10 +678,11 @@ async def ilmt_followup(
             "mjd": mjd,
             "radius_arcsec": radius_arcsec,
         },
-        "ztf_history": add_constellation(ztf_history),
+        "database_matches": add_constellation(database_matches),
         "simbad": simbad,
+        "simbad_status": simbad_status,
+        "simbad_message": None if simbad_checked else SIMBAD_UNAVAILABLE_MESSAGE,
         "gw_coincidence": gw_coincidence,
-        "visibility_devasthal": visibility_devasthal,
-        "recommendation": recommendation,
-        "recommendation_reason": recommendation_reason,
+        "gw_not_compared": gw_not_compared,
+        "visibility": visibility,
     }

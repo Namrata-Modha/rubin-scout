@@ -130,12 +130,13 @@ export default function VisibilityCard({ oid }) {
     ? "Custom location"
     : (presets[selectedKey]?.name ?? selectedKey);
 
-  // Use the raw strings from the API — they must exactly match the `time`
-  // values in hourly_altitudes (both come from Python datetime.isoformat()).
-  // Passing through new Date().toISOString() changes the format (+00:00 → .000Z)
-  // which breaks ReferenceArea's x-axis lookup.
-  const darkStartTime = data?.dark_start ?? null;
-  const darkEndTime = data?.dark_end ?? null;
+  // The dark window has a finer step than the hourly points, so the chart needs
+  // a numeric time axis: a category axis can only shade between its own points.
+  const chartData = (data?.hourly_altitudes ?? []).map((d) => ({
+    ...d,
+    ts: Date.parse(d.time),
+  }));
+  const hasDarkness = Boolean(data?.dark_start && data?.dark_end);
 
   return (
     <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl overflow-hidden">
@@ -250,8 +251,14 @@ export default function VisibilityCard({ oid }) {
                   ) : (
                     <EyeOff className="w-3.5 h-3.5" />
                   )}
-                  Observable tonight at {observatoryName}:{" "}
-                  {data.observable ? "YES" : "NO"}
+                  {hasDarkness ? (
+                    <>
+                      Observable tonight at {observatoryName}:{" "}
+                      {data.observable ? "YES" : "NO"}
+                    </>
+                  ) : (
+                    <>No astronomical darkness tonight at {observatoryName}</>
+                  )}
                 </div>
 
                 {data.moon_separation != null && (
@@ -263,8 +270,13 @@ export default function VisibilityCard({ oid }) {
               </div>
 
               <div className="flex gap-4 text-xs text-white/35">
-                <span>Peak altitude: <span className="text-white/60">{data.max_altitude}°</span></span>
-                {data.dark_start && (
+                <span>
+                  Peak altitude in darkness:{" "}
+                  <span className="text-white/60">
+                    {data.max_altitude != null ? `${data.max_altitude}°` : "—"}
+                  </span>
+                </span>
+                {hasDarkness && (
                   <span>
                     Dark window: {formatUTC(data.dark_start)} – {formatUTC(data.dark_end)}
                   </span>
@@ -275,15 +287,17 @@ export default function VisibilityCard({ oid }) {
               <div className="mt-2">
                 <ResponsiveContainer width="100%" height={192}>
                   <ComposedChart
-                    data={data.hourly_altitudes}
+                    data={chartData}
                     margin={{ top: 5, right: 10, left: -10, bottom: 5 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
                     <XAxis
-                      dataKey="time"
+                      dataKey="ts"
+                      type="number"
+                      domain={["dataMin", "dataMax"]}
+                      ticks={chartData.filter((_, i) => i % 4 === 0).map((d) => d.ts)}
                       tickFormatter={(v) => formatUTC(v).slice(0, 5)}
                       tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }}
-                      interval={3}
                     />
                     <YAxis
                       domain={[-10, 90]}
@@ -293,10 +307,10 @@ export default function VisibilityCard({ oid }) {
                     <Tooltip content={<CustomTooltip />} />
 
                     {/* Shade the dark time window */}
-                    {darkStartTime && darkEndTime && (
+                    {hasDarkness && (
                       <ReferenceArea
-                        x1={darkStartTime}
-                        x2={darkEndTime}
+                        x1={Date.parse(data.dark_start)}
+                        x2={Date.parse(data.dark_end)}
                         fill="rgba(120,80,220,0.12)"
                         stroke="rgba(120,80,220,0.2)"
                         strokeDasharray="4 2"
@@ -327,7 +341,7 @@ export default function VisibilityCard({ oid }) {
               </div>
 
               <p className="text-[10px] text-white/20">
-                Green dots = above 30° (observable). Purple shading = astronomical dark time (sun below −18°).
+                Green dots = above 30°, day or night. Purple shading = astronomical dark time (sun below −18°).
               </p>
             </>
           )}

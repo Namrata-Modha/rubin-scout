@@ -1,20 +1,31 @@
 /**
  * Transient Follow-Up Planner (/followup)
  *
- * Gives the ARIES / ILMT team everything needed to triage a sky position:
- * ZTF transient history, SIMBAD cross-match, GW coincidences, and
- * observatory visibility for tonight — all via GET /api/ilmt/followup.
+ * Shows what Rubin Scout checked for a sky position: objects in its own
+ * database, the SIMBAD cross-match, GW events from the previous 30 days, and
+ * observatory visibility, all via GET /api/ilmt/followup. It gives no verdict.
  */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Target, Search, Eye, EyeOff, Moon, ExternalLink, Copy, Check } from "lucide-react";
 import ClassBadge from "../components/ClassBadge";
-import { getObservatories, getIlmtFollowup } from "../lib/api";
-import { formatUTC, formatDate } from "../lib/cosmos";
+import { getObservatories, getIlmtFollowup, ilmtFollowupPath } from "../lib/api";
+import { formatUTC } from "../lib/cosmos";
 
-// Render backend URL used in the reproducible curl command so researchers
+// Render backend URL used in the curl command so researchers
 // can copy-paste it into their own scripts outside the browser.
 const API_BASE =
   import.meta.env.VITE_API_URL || "https://rubin-scout-api.onrender.com";
+
+// "22 Dec 13:25 UTC": a night spans two dates, so the time alone is ambiguous
+function formatDateTimeUTC(iso) {
+  return `${new Date(iso).toUTCString().slice(5, 11)} ${formatUTC(iso)}`;
+}
+
+// "02 Nov 2026" in UTC, like the MJD it is compared with. A local time zone
+// would show a TNS discovery stored as midnight UTC on the day before.
+function formatDateUTC(iso) {
+  return iso ? new Date(iso).toUTCString().slice(5, 16) : "not stored";
+}
 
 // Sentinel value for the "custom coordinates" observatory option
 const CUSTOM_KEY = "custom";
@@ -25,45 +36,6 @@ const SKELETON_ITEMS = [0, 1, 2, 3];
 // ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
-
-function RecommendationBanner({ recommendation, reason }) {
-  const styles = {
-    PRIORITY_FOLLOWUP: {
-      bg: "bg-green-500/10",
-      border: "border-green-500/25",
-      text: "text-green-300",
-      dot: "bg-green-400",
-      label: "Priority Follow-Up",
-    },
-    NEEDS_MORE_DATA: {
-      bg: "bg-orange-500/10",
-      border: "border-orange-500/25",
-      text: "text-orange-300",
-      dot: "bg-orange-400",
-      label: "Needs More Data",
-    },
-    LIKELY_KNOWN: {
-      bg: "bg-white/[0.04]",
-      border: "border-white/[0.1]",
-      text: "text-white/55",
-      dot: "bg-white/30",
-      label: "Likely Known Source",
-    },
-  };
-  const s = styles[recommendation] ?? styles.NEEDS_MORE_DATA;
-
-  return (
-    <div className={`rounded-xl border px-5 py-4 ${s.bg} ${s.border}`}>
-      <div className="flex items-center gap-2.5 mb-2">
-        <span className={`w-2 h-2 rounded-full shrink-0 ${s.dot}`} />
-        <span className={`text-sm font-semibold tracking-wider uppercase ${s.text}`}>
-          {s.label}
-        </span>
-      </div>
-      <p className="text-sm text-white/55 leading-relaxed">{reason}</p>
-    </div>
-  );
-}
 
 function Tag({ color, label }) {
   const palettes = {
@@ -81,24 +53,35 @@ function Tag({ color, label }) {
   );
 }
 
-function ZTFCard({ history }) {
-  if (!history || history.length === 0) {
+function AlerceSearchLink() {
+  return (
+    <a
+      href="https://alerce.online"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline hover:text-white/60 transition-colors"
+    >
+      ALeRCE
+    </a>
+  );
+}
+
+// The stored spelling varies by writer ("alerce", "ALeRCE")
+const SOURCE_LABELS = { alerce: "ALeRCE", tns: "TNS" };
+
+function DatabaseCard({ matches, radiusArcsec }) {
+  if (matches.length === 0) {
     return (
       <div className="space-y-2">
-        <p className="text-sm text-white/40">
-          No prior ZTF history at this position in the Rubin Scout database.
+        <p className="text-sm text-white/50">
+          No TNS or ALeRCE object stored within {radiusArcsec}&Prime; of this
+          position. ZTF was not queried.
         </p>
-        <p className="text-xs text-white/25">
-          For complete ZTF coverage, query{" "}
-          <a
-            href="https://alerce.online"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline hover:text-white/40 transition-colors"
-          >
-            ALeRCE
-          </a>{" "}
-          directly.
+        <p className="text-xs text-white/40">
+          Rubin Scout stores a limited selection of TNS and ALeRCE objects, so
+          this does not mean the position is empty or was never detected. For
+          ZTF coverage, search <AlerceSearchLink /> directly. CHIME/FRB bursts
+          are not listed: their positions are only known to arcminutes.
         </p>
       </div>
     );
@@ -106,65 +89,91 @@ function ZTFCard({ history }) {
 
   return (
     <div className="space-y-3">
-      {history.map((obj) => (
-        <div
-          key={obj.oid}
-          className="pb-3 border-b border-white/[0.05] last:border-0 last:pb-0 space-y-1.5"
-        >
-          {/* Classification + activity tags */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <ClassBadge
-              classification={obj.classification}
-              probability={obj.classification_probability}
-            />
-            {obj.pre_existing && <Tag color="blue" label="pre-existing" />}
-            {obj.new_activity && <Tag color="green" label="new activity" />}
-          </div>
-
-          {/* Metadata */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-white/35">
-            <span className="font-mono">{obj.oid}</span>
-            <span>·</span>
-            <span>{obj.n_detections} detections</span>
-            <span>·</span>
-            <span>{obj.distance_arcsec}&Prime; away</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-white/22">
-            <span>First: {formatDate(obj.first_detection)}</span>
-            <span>·</span>
-            <span>Last: {formatDate(obj.last_detection)}</span>
-          </div>
-
-          {/* ALeRCE link */}
-          <a
-            href={obj.alerce_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] text-cosmos-400/60 hover:text-cosmos-400 transition-colors"
+      {matches.map((obj) => {
+        const sourceKey = (obj.broker_source || "").toLowerCase();
+        const isTns = sourceKey === "tns";
+        return (
+          <div
+            key={obj.oid}
+            className="pb-3 border-b border-white/[0.05] last:border-0 last:pb-0 space-y-1.5"
           >
-            View on ALeRCE <ExternalLink className="w-2.5 h-2.5" />
-          </a>
-        </div>
-      ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ClassBadge
+                classification={obj.classification}
+                probability={obj.classification_probability}
+              />
+              <Tag
+                color="gray"
+                label={`Source: ${SOURCE_LABELS[sourceKey] ?? (obj.broker_source || "not recorded")}`}
+              />
+              {obj.pre_existing && (
+                <Tag color="blue" label="first stored detection is before your date" />
+              )}
+              {obj.new_activity && (
+                <Tag color="green" label="last stored detection is after your date" />
+              )}
+            </div>
 
-      <p className="text-[10px] text-white/20 pt-1">
-        For complete ZTF coverage, query{" "}
-        <a
-          href="https://alerce.online"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline hover:text-white/30 transition-colors"
-        >
-          ALeRCE
-        </a>{" "}
-        directly.
+            {/* Metadata */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-white/35">
+              <span className="font-mono">{obj.oid}</span>
+              {/* TNS rows carry a placeholder count of 1 */}
+              {!isTns && (
+                <>
+                  <span>·</span>
+                  <span>{obj.n_detections} detections stored</span>
+                </>
+              )}
+              <span>·</span>
+              <span>{obj.distance_arcsec}&Prime; away</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-white/35">
+              {isTns ? (
+                <span>Discovered: {formatDateUTC(obj.first_detection)} (the only date stored)</span>
+              ) : (
+                <>
+                  <span>First stored: {formatDateUTC(obj.first_detection)}</span>
+                  <span>·</span>
+                  <span>Last stored: {formatDateUTC(obj.last_detection)}</span>
+                </>
+              )}
+            </div>
+
+            {obj.alerce_url && (
+              <a
+                href={obj.alerce_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] text-cosmos-400/60 hover:text-cosmos-400 transition-colors"
+              >
+                View on ALeRCE <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            )}
+          </div>
+        );
+      })}
+
+      <p className="text-[11px] text-white/40 pt-1 leading-relaxed">
+        The date tags compare the first and last detections stored here with the
+        date you entered. A missing tag does not mean the source was quiet:
+        Rubin Scout may not have the detection. ZTF was not queried; for its
+        coverage, search <AlerceSearchLink /> directly. CHIME/FRB bursts are not
+        listed.
       </p>
     </div>
   );
 }
 
-function SimbadCard({ simbad }) {
+function SimbadCard({ simbad, status, message }) {
   if (!simbad || !simbad.name) {
+    // Only an explicit "no_match" means SIMBAD was asked and had nothing.
+    if (status !== "no_match") {
+      return (
+        <p className="text-sm text-orange-300/80">
+          {message || "SIMBAD unavailable, not checked"}
+        </p>
+      );
+    }
     return (
       <p className="text-sm text-white/40">
         No known catalog object within search radius.
@@ -207,70 +216,84 @@ function SimbadCard({ simbad }) {
   );
 }
 
-function GWCard({ coincidences }) {
-  if (!coincidences || coincidences.length === 0) {
-    return (
-      <p className="text-sm text-white/40">
-        No coincident GW events in the 30 days preceding this observation.
-      </p>
-    );
-  }
+function GWEventRow({ ev, matched }) {
+  // Pick the dominant classification type by probability
+  const cls =
+    ev.classification && typeof ev.classification === "object"
+      ? Object.entries(ev.classification).sort((a, b) => b[1] - a[1])[0]
+      : null;
 
   return (
-    <div className="space-y-3">
-      {coincidences.map((ev) => {
-        // Pick the dominant classification type by probability
-        const cls =
-          ev.classification && typeof ev.classification === "object"
-            ? Object.entries(ev.classification).sort((a, b) => b[1] - a[1])[0]
-            : null;
+    <div className="pb-3 border-b border-white/[0.05] last:border-0 last:pb-0 space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-mono text-white/80">{ev.superevent_id}</span>
+        {matched ? (
+          <Tag color="purple" label="position matched" />
+        ) : (
+          <Tag color="gray" label="not compared" />
+        )}
+      </div>
 
-        return (
-          <div
-            key={ev.superevent_id}
-            className="pb-3 border-b border-white/[0.05] last:border-0 last:pb-0 space-y-1"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-mono text-white/80">
-                {ev.superevent_id}
-              </span>
-              {ev.localized ? (
-                <Tag color="purple" label="localized" />
-              ) : (
-                <Tag color="gray" label="unlocalized" />
-              )}
-            </div>
+      <p className="text-[11px] text-white/35">
+        {ev.event_time ? new Date(ev.event_time).toUTCString().slice(0, 25) : "—"}
+      </p>
 
-            <p className="text-[11px] text-white/35">
-              {ev.event_time
-                ? new Date(ev.event_time).toUTCString().slice(0, 25)
-                : "—"}
-            </p>
+      {cls ? (
+        <p className="text-[11px] text-white/30">
+          Dominant type: <span className="text-white/50">{cls[0]}</span>{" "}
+          ({(cls[1] * 100).toFixed(0)}%)
+        </p>
+      ) : (
+        ev.classification &&
+        typeof ev.classification === "object" && (
+          // Empty classification: no mass measurement, so no type and
+          // no percentage.
+          <p className="text-[11px] text-white/30">Type not measured</p>
+        )
+      )}
 
-            {cls ? (
-              <p className="text-[11px] text-white/30">
-                Dominant type:{" "}
-                <span className="text-white/50">{cls[0]}</span>{" "}
-                ({(cls[1] * 100).toFixed(0)}%)
-              </p>
-            ) : (
-              ev.classification &&
-              typeof ev.classification === "object" && (
-                // Empty classification: no mass measurement, so no type and
-                // no percentage.
-                <p className="text-[11px] text-white/30">Type not measured</p>
-              )
-            )}
+      {ev.separation_deg != null && (
+        <p className="text-[11px] text-white/25">
+          {ev.separation_deg}° from centroid &mdash; 90% region radius:{" "}
+          {ev.credible_radius_deg}°
+        </p>
+      )}
 
-            {ev.separation_deg != null && (
-              <p className="text-[11px] text-white/25">
-                {ev.separation_deg}° from centroid &mdash; 90% region radius:{" "}
-                {ev.credible_radius_deg}°
-              </p>
-            )}
-          </div>
-        );
-      })}
+      {ev.note && <p className="text-[11px] text-white/40">{ev.note}</p>}
+    </div>
+  );
+}
+
+function GWCard({ coincidences, notCompared }) {
+  const matched = coincidences ?? [];
+  const unchecked = notCompared ?? [];
+
+  return (
+    <div className="space-y-4">
+      {matched.length > 0 ? (
+        <div className="space-y-3">
+          {matched.map((ev) => (
+            <GWEventRow key={ev.superevent_id} ev={ev} matched />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-white/40">
+          No GW event in the 30 days before this observation has a known sky
+          region containing this position.
+        </p>
+      )}
+
+      {unchecked.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-[11px] text-white/40 leading-relaxed">
+            Same time window only. These events have no sky map in Rubin Scout,
+            so nothing is known here about whether they match this position.
+          </p>
+          {unchecked.map((ev) => (
+            <GWEventRow key={ev.superevent_id} ev={ev} matched={false} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -281,6 +304,7 @@ function VisibilityResultCard({ vis }) {
   }
 
   const { observable } = vis;
+  const hasDarkness = Boolean(vis.dark_start);
 
   return (
     <div className="space-y-3">
@@ -298,20 +322,26 @@ function VisibilityResultCard({ vis }) {
         ) : (
           <EyeOff className="w-3.5 h-3.5" />
         )}
-        {observable ? "Observable tonight" : "Not observable tonight"}
+        {observable
+          ? "Above 30° in darkness for 1 hr or more"
+          : hasDarkness
+            ? "Not above 30° in darkness for 1 hr"
+            : "No astronomical darkness this night"}
       </div>
 
       {/* Key metrics grid */}
       <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
         <div>
           <p className="text-white/25 uppercase tracking-wider text-[10px] mb-0.5">
-            Peak altitude
+            Peak altitude in darkness
           </p>
-          <p className="text-white/65">{vis.max_altitude ?? "—"}°</p>
+          <p className="text-white/65">
+            {vis.max_altitude != null ? `${vis.max_altitude}°` : "—"}
+          </p>
         </div>
         <div>
           <p className="text-white/25 uppercase tracking-wider text-[10px] mb-0.5">
-            Observable hours
+            Hours above 30° in darkness
           </p>
           <p className="text-white/65">{vis.observable_hours ?? "—"} hr</p>
         </div>
@@ -320,7 +350,14 @@ function VisibilityResultCard({ vis }) {
             Dark window
           </p>
           <p className="text-white/65">
-            {formatUTC(vis.dark_start)} &ndash; {formatUTC(vis.dark_end)}
+            {hasDarkness ? (
+              <>
+                {formatDateTimeUTC(vis.dark_start)} &ndash;{" "}
+                {formatDateTimeUTC(vis.dark_end)}
+              </>
+            ) : (
+              "None"
+            )}
           </p>
         </div>
         {vis.moon_separation != null && (
@@ -335,6 +372,12 @@ function VisibilityResultCard({ vis }) {
           </div>
         )}
       </div>
+
+      <p className="text-[11px] text-white/40 leading-relaxed">
+        For the night in progress when the query was run, otherwise the next
+        one, not for the date you entered. Weather and telescope limits are not
+        checked.
+      </p>
     </div>
   );
 }
@@ -360,6 +403,8 @@ export default function FollowUpPlanner() {
     obs_elevation: "0",
   });
   const [result, setResult] = useState(null);
+  // The parameters that produced `result`; the form may have been edited since
+  const [resultParams, setResultParams] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -397,6 +442,7 @@ export default function FollowUpPlanner() {
       }
       const res = await getIlmtFollowup(params);
       setResult(res);
+      setResultParams(params);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -404,23 +450,10 @@ export default function FollowUpPlanner() {
     }
   }
 
-  const curlUrl = useMemo(() => {
-    if (!result) return "";
-    const p = new URLSearchParams({
-      ra: result.query.ra,
-      dec: result.query.dec,
-      mjd: result.query.mjd,
-      radius_arcsec: result.query.radius_arcsec,
-    });
-    if (form.observatory_key && form.observatory_key !== CUSTOM_KEY)
-      p.set("observatory_key", form.observatory_key);
-    if (isCustom) {
-      if (form.obs_lat) p.set("obs_lat", form.obs_lat);
-      if (form.obs_lon) p.set("obs_lon", form.obs_lon);
-      if (form.obs_elevation) p.set("obs_elevation", form.obs_elevation);
-    }
-    return `${API_BASE}/api/ilmt/followup?${p}`;
-  }, [result, form, isCustom]);
+  const curlUrl = useMemo(
+    () => (resultParams ? `${API_BASE}/api${ilmtFollowupPath(resultParams)}` : ""),
+    [resultParams]
+  );
 
   // Store the timeout ID so we can cancel it if the component unmounts early
   const copiedTimerRef = useRef(null);
@@ -432,12 +465,6 @@ export default function FollowUpPlanner() {
   }
   useEffect(() => () => clearTimeout(copiedTimerRef.current), []);
 
-  // Backend returns the resolved name; fall back to the form selection for
-  // the pre-result state (observatory label shown before first query).
-  const visObsName =
-    result?.visibility_devasthal?.observatory_name ??
-    (isCustom ? "Custom location" : presets[form.observatory_key]?.name ?? form.observatory_key);
-
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Page header */}
@@ -448,9 +475,10 @@ export default function FollowUpPlanner() {
             Transient Follow-Up Planner
           </h1>
           <p className="text-sm text-white/40 mt-0.5 leading-relaxed">
-            ARIES / ILMT observing decision support &mdash; cross-matches a sky
-            position against ZTF transient history, SIMBAD, and LIGO/Virgo/KAGRA
-            events, then gives a go/no-go recommendation for tonight.
+            Shows what Rubin Scout has on a sky position: objects in its own
+            database, the SIMBAD cross-match, LIGO/Virgo/KAGRA events from the
+            previous 30 days, and visibility from your observatory. It does not
+            recommend whether to observe.
           </p>
         </div>
       </div>
@@ -643,25 +671,22 @@ export default function FollowUpPlanner() {
       {/* ------------------------------------------------------------------ */}
       {result && !loading && (
         <>
-          {/* Recommendation banner */}
-          <RecommendationBanner
-            recommendation={result.recommendation}
-            reason={result.recommendation_reason}
-          />
-
           {/* 2×2 card grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* ZTF History */}
+            {/* Objects in our own database */}
             <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-5">
               <h3 className="text-[11px] font-medium text-white/40 uppercase tracking-wider mb-4 flex items-center gap-2">
                 <span>🔭</span>
-                ZTF History
+                In Rubin Scout&apos;s database
                 <span className="ml-auto text-white/20 normal-case font-normal">
-                  {result.ztf_history.length} match
-                  {result.ztf_history.length !== 1 ? "es" : ""}
+                  {result.database_matches.length} match
+                  {result.database_matches.length !== 1 ? "es" : ""}
                 </span>
               </h3>
-              <ZTFCard history={result.ztf_history} />
+              <DatabaseCard
+                matches={result.database_matches}
+                radiusArcsec={result.query.radius_arcsec}
+              />
             </div>
 
             {/* SIMBAD */}
@@ -670,19 +695,26 @@ export default function FollowUpPlanner() {
                 <span>📚</span>
                 SIMBAD Cross-match
               </h3>
-              <SimbadCard simbad={result.simbad} />
+              <SimbadCard
+                simbad={result.simbad}
+                status={result.simbad_status}
+                message={result.simbad_message}
+              />
             </div>
 
-            {/* GW Coincidence */}
+            {/* GW events */}
             <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-5">
               <h3 className="text-[11px] font-medium text-white/40 uppercase tracking-wider mb-4 flex items-center gap-2">
                 <span>🌊</span>
-                GW Coincidence
+                GW Events
                 <span className="ml-auto text-white/20 normal-case font-normal">
-                  ±30 days
+                  previous 30 days
                 </span>
               </h3>
-              <GWCard coincidences={result.gw_coincidence} />
+              <GWCard
+                coincidences={result.gw_coincidence}
+                notCompared={result.gw_not_compared}
+              />
             </div>
 
             {/* Observatory Visibility */}
@@ -691,8 +723,8 @@ export default function FollowUpPlanner() {
                 <Eye className="w-3.5 h-3.5" />
                 Observatory Visibility
               </h3>
-              <p className="text-[11px] text-white/28 mb-4">{visObsName}</p>
-              <VisibilityResultCard vis={result.visibility_devasthal} />
+              <p className="text-[11px] text-white/28 mb-4">{result.visibility.observatory_name}</p>
+              <VisibilityResultCard vis={result.visibility} />
             </div>
           </div>
 
@@ -717,6 +749,10 @@ export default function FollowUpPlanner() {
             <pre className="text-[11px] font-mono text-white/50 overflow-x-auto whitespace-pre-wrap break-all leading-relaxed select-all">
               {`curl "${curlUrl}"`}
             </pre>
+            <p className="text-[11px] text-white/40 mt-2 leading-relaxed">
+              Visibility depends on the date this is run, not on the MJD. The
+              database and SIMBAD can also change between runs.
+            </p>
           </div>
         </>
       )}

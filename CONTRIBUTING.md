@@ -19,7 +19,7 @@ Or on Windows, just run `start.bat`.
 backend/app/
   api/              REST endpoints (alerts, GW events, subscriptions)
   ingestion/        TNS CSV ingestion + ALeRCE enrichment and scheduling
-  enrichment/       SIMBAD cross-matching, GW skymap cross-matching
+  enrichment/       SIMBAD cross-matching, GW event ingestion
   models/           SQLAlchemy ORM models (7 tables)
   notifications/    Slack, email, webhook delivery
   security.py       Rate limiting, security headers, admin key

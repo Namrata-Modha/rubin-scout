@@ -75,7 +75,7 @@ Open http://localhost:8000/docs for the interactive Swagger UI. Try these endpoi
 - `GET /api/gw/events` -- gravitational wave events
 - `GET /api/classifications` -- count of objects by type
 - `GET /api/stats/summary?hours=87600` -- database statistics
-- `POST /api/gw/events/GW231123_135430/crossmatch` -- find optical counterparts to a GW event (returns 422 until sky localisation is ingested -- see docs/gw-skymaps.md)
+- `POST /api/gw/events/GW231123_135430/crossmatch` -- optical counterpart search for a GW event (returns 422 until sky localisation is ingested -- see docs/gw-skymaps.md)
 
 ## Step 6: Start the Frontend
 
@@ -120,7 +120,7 @@ Use `stop.bat` to shut everything down cleanly.
 backend/app/
   api/              Route handlers with rate limiting and input validation
   ingestion/        TNS CSV ingestion + ALeRCE polling (15-min intervals)
-  enrichment/       SIMBAD cross-matching, GW skymap cross-matching
+  enrichment/       SIMBAD cross-matching, GW event ingestion
   models/           7 SQLAlchemy ORM models
   notifications/    Slack webhooks, email digests, generic webhooks
   security.py       Rate limiter, security headers, admin API key
@@ -183,7 +183,7 @@ For production deployment (Vercel + Render + Supabase), see [docs/architecture.m
 **For astronomers:**
 - Read the science guide (docs/science-guide.md)
 - Understand the classification taxonomy and confidence scores
-- Learn about the GW cross-matching methodology and limitations
+- Read how GW cross-matching is planned to work, and why it is not active yet
 
 **For everyone:**
 - Try filtering alerts by type and confidence

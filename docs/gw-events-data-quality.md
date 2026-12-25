@@ -73,5 +73,5 @@ Coverage is nonetheless conditional on GWOSC preserving the old name in a versio
 
 Two things reconciliation deliberately does not do:
 
-- **It does not hide retired rows from the API.** `retired_at` and `superseded_by` are surfaced on `/api/gw/events`, but retired rows are still listed and still counted by `/api/gw/stats`. Filtering them would silently change endpoint behaviour; consumers that want only live events should filter on `retired_at IS NULL`.
+- **It does not hide retired rows from the API.** `retired_at` and `superseded_by` are surfaced on `/api/gw/events`, but retired rows are still listed and still counted by `/api/gw/stats`. Filtering them would silently change endpoint behaviour; consumers that want only live events should filter on `retired_at IS NULL`. The follow-up planner (`/api/ilmt/followup`) does: it leaves retired rows out.
 - **It does not re-key `DESCRIPTIONS`.** A hand-written description is keyed on `superevent_id`, so a rename strands it silently. Three keys were found dead this way and re-keyed to the names GWOSC actually serves: `GW231123` → `GW231123_135430`, `GW200105` → `GW200105_162426`, `GW200115` → `GW200115_042309`. Reconciliation now logs a warning whenever it retires an ID that still has a `DESCRIPTIONS` entry, so the next occurrence is noisy instead of silent, but re-keying remains a manual step.

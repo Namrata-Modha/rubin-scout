@@ -103,7 +103,7 @@ export default function GravitationalWaves() {
         <p className="text-sm text-white/40 max-w-2xl">
           When two massive objects collide in space, they send ripples through
           spacetime itself. LIGO and Virgo detect these waves, and Rubin Scout
-          searches for the flash of light from the collision.
+          lists the events they publish.
         </p>
       </div>
 
@@ -112,9 +112,10 @@ export default function GravitationalWaves() {
         <p className="text-xs text-indigo-300/60 leading-relaxed">
           <span className="font-medium text-indigo-300/80">How multi-messenger astronomy works:</span> LIGO
           detects gravitational waves and estimates a region of sky where the collision happened.
-          Rubin Scout then searches that region for new transient events (like a kilonova flash)
-          in our alert database. Finding both the gravitational wave AND the light from the
+          Astronomers then search that region for new transient events (like a kilonova flash).
+          Finding both the gravitational wave AND the light from the
           same event is one of the most exciting things in modern astronomy.
+          Rubin Scout does not do that search yet.
         </p>
       </div>
 

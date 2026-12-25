@@ -2,7 +2,7 @@
 
 ## System Overview
 
-Rubin Scout is a downstream alert processing tool that ingests transient discoveries from the IAU Transient Name Server (TNS), enriches them with machine learning classifications from ALeRCE and catalog cross-matches from SIMBAD, and serves them through a secured REST API and interactive dashboard. Its unique feature is gravitational wave cross-matching: finding optical counterparts to LIGO detections.
+Rubin Scout is a downstream alert processing tool that ingests transient discoveries from the IAU Transient Name Server (TNS), enriches them with machine learning classifications from ALeRCE and catalog cross-matches from SIMBAD, and serves them through a secured REST API and interactive dashboard. It also lists gravitational wave events from GWOSC. Code to search for their optical counterparts exists, but it cannot run yet because no sky maps are ingested.
 
 ```
                 ┌──────────────────────────────────────────┐
@@ -23,8 +23,8 @@ Rubin Scout is a downstream alert processing tool that ingests transient discove
                 │                                          │
                 │  ┌─────────────┐  ┌──────────────────┐   │
                 │  │ Ingestion   │  │ GW Cross-Match   │   │
-                │  │ TNS → primary│  │ (skymap centroid  │   │
-                │  │ ALeRCE → ML  │  │  + time window)   │   │
+                │  │ TNS → primary│  │ (inactive: needs  │   │
+                │  │ ALeRCE → ML  │  │  sky maps)        │   │
                 │  │ SIMBAD → xmatch│ │                  │   │
                 │  └──────┬──────┘  └────────┬─────────┘   │
                 │         │                  │             │
@@ -126,7 +126,7 @@ Seven tables, designed around two core entities: **Objects** (astronomical sourc
 
 **gw_events** -- LIGO/Virgo gravitational wave events with one type label (BNS, NSBH or BBH) derived from the component masses, or none when the masses are not measured, skymap URLs, and human descriptions.
 
-**gw_candidates** -- Optical counterpart candidates linked to GW events via cross-matching.
+**gw_candidates** -- Optical counterpart candidates linked to GW events via cross-matching. No new rows are produced until sky maps are ingested.
 
 **subscriptions** -- Notification filter configs stored as JSONB. RLS enabled.
 
@@ -134,7 +134,9 @@ Seven tables, designed around two core entities: **Objects** (astronomical sourc
 
 ## Gravitational Wave Cross-Matching
 
-The unique feature. When a user clicks "Search for optical counterparts" on a GW event:
+**Not active yet.** No skymaps are ingested, so no GW event carries a sky position or credible area. Until they are (see `docs/gw-skymaps.md`), the "Search for optical counterparts" button is disabled and `POST /api/gw/events/{id}/crossmatch` returns HTTP 422 for every GW event.
+
+Once an event has a sky position, the search will:
 
 1. Load the event's sky position (RA/Dec centroid) and 90% credible area
 2. Estimate the effective search radius from the credible area (r = sqrt(area/pi))
@@ -143,9 +145,13 @@ The unique feature. When a user clicks "Search for optical counterparts" on a GW
 5. Store candidate associations in `gw_candidates` table
 6. Return results with angular distances and "in 90% region" flags
 
-For poorly localized events (no centroid available), falls back to time-window-only search filtered by transient classifications most likely to be GW counterparts (SNe, TDE, KN, novae).
+There is no time-only fallback: an event without a sky position gets the 422, not a list of transients that merely happened around the same time.
 
-**Current limitation:** no skymaps are ingested yet, so no GW event carries a sky position or credible area. Until they are (see `docs/gw-skymaps.md`), the "Search for optical counterparts" button, `POST /api/gw/events/{id}/crossmatch`, returns HTTP 422 for every GW event.
+**Follow-up planner:** `GET /api/ilmt/followup` compares a position with the GW events of the previous 30 days. Only events whose sky region was compared and contains the position go in `gw_coincidence`. Events with no sky position, which today is all of them, go in `gw_not_compared`. Events with `retired_at` set are in neither.
+
+The planner gives no verdict. Its `database_matches` are a cone search of the `objects` table, without the CHIME/FRB rows (their positions are only known to arcminutes). ZTF is not queried and `alerts_live` (the Fink alerts) is not searched, so an empty list does not mean that nothing was detected there.
+
+**Fast radio bursts** are not matched against GW events, by time or by position.
 
 **Refresh schedule:** the GW catalog is refreshed from GWOSC by a weekly cron job, Fridays at 23:20 UTC. On startup a catch-up refresh runs only if the last completed refresh is more than 8 days old. The scheduled jobs, except the 4-minute keep-alive, have explicit misfire grace times, so a run that fires late because the scheduler woke late or the event loop was busy still happens. Jobs are held in memory, so a slot that passes while the process is down is not replayed; the GW catch-up checks the last completed run on startup instead.
 
@@ -189,7 +195,7 @@ Key endpoints:
 - `GET /api/alerts/{oid}` -- Full object detail with light curve and probabilities
 - `GET /api/alerts/conesearch/query` -- Spatial search by RA/Dec/radius
 - `GET /api/gw/events` -- All gravitational wave events
-- `POST /api/gw/events/{id}/crossmatch` -- Run optical counterpart search
+- `POST /api/gw/events/{id}/crossmatch` -- Optical counterpart search (returns 422 until sky maps are ingested)
 - `POST /api/subscriptions` -- Create notification subscription (admin key in prod)
 
 All coordinates use ICRS (J2000) in degrees. Time parameters accept hour-based lookback windows (max 87600 = 10 years). Pagination uses limit/offset.
