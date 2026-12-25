@@ -1,7 +1,8 @@
 /**
- * The follow-up planner only reports checks that were done: GW events with no
- * sky position are listed apart from position matches, and an unanswered
- * SIMBAD query is not shown as "no match".
+ * The follow-up planner only reports checks that were done, and gives no
+ * verdict: GW events with no sky position are listed apart from position
+ * matches, an unanswered SIMBAD query is not shown as "no match", and an empty
+ * database result is not shown as an empty position.
  */
 
 import { render, screen } from '@testing-library/react';
@@ -10,7 +11,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FollowUpPlanner from '../pages/FollowUpPlanner';
 import { getIlmtFollowup, getObservatories } from '../lib/api';
 
-vi.mock('../lib/api', () => ({
+vi.mock('../lib/api', async (importActual) => ({
+  ...(await importActual()),
   getObservatories: vi.fn(),
   getIlmtFollowup: vi.fn(),
 }));
@@ -28,15 +30,21 @@ const gwEvent = {
 
 const response = {
   query: { ra: 88.8, dec: 7.4, mjd: 60000, radius_arcsec: 5 },
-  ztf_history: [],
+  database_matches: [],
   simbad: null,
   simbad_status: 'no_match',
   simbad_message: null,
   gw_coincidence: [],
   gw_not_compared: [],
-  visibility_devasthal: { observatory_name: 'Devasthal', observable: true },
-  recommendation: 'NEEDS_MORE_DATA',
-  recommendation_reason: 'A reason.',
+  visibility: {
+    observatory_name: 'Devasthal (ARIES/ILMT)',
+    observable: true,
+    max_altitude: 55.3,
+    dark_start: '2026-12-22T13:15:00+00:00',
+    dark_end: '2026-12-23T00:05:00+00:00',
+    moon_separation: 34.9,
+    observable_hours: 6.8,
+  },
 };
 
 const runQuery = async (overrides) => {
@@ -46,12 +54,17 @@ const runQuery = async (overrides) => {
   await userEvent.type(screen.getByPlaceholderText('22.01'), '7.4');
   await userEvent.type(screen.getByPlaceholderText('60300'), '60000');
   await userEvent.click(screen.getByRole('button', { name: /Run Follow-Up Query/ }));
-  await screen.findByText('A reason.');
+  await screen.findByText('SIMBAD Cross-match');
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getObservatories.mockResolvedValue({ observatories: {} });
+  getObservatories.mockResolvedValue({
+    observatories: {
+      devasthal: { name: 'Devasthal (ARIES/ILMT)', location: 'Nainital, India' },
+      paranal: { name: 'Paranal (VLT)', location: 'Atacama Desert, Chile' },
+    },
+  });
 });
 
 describe('Follow-up planner: GW events', () => {
@@ -94,5 +107,123 @@ describe('Follow-up planner: SIMBAD', () => {
     await runQuery({ simbad_status: undefined, simbad_message: undefined });
     expect(screen.getByText(UNAVAILABLE)).toBeInTheDocument();
     expect(screen.queryByText(NO_MATCH)).not.toBeInTheDocument();
+  });
+});
+
+describe('Follow-up planner: no verdict', () => {
+  it('shows none, even if an older API still sends one', async () => {
+    await runQuery({
+      recommendation: 'PRIORITY_FOLLOWUP',
+      recommendation_reason: 'A reason.',
+    });
+    expect(screen.queryByText('A reason.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/priority follow-up|go\/no-go|decision support/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("Follow-up planner: In Rubin Scout's database", () => {
+  const row = {
+    oid: 'ZTF26aavkpsy',
+    broker_source: 'alerce',
+    alerce_url: 'https://alerce.online/object/ZTF26aavkpsy',
+    classification: 'SNIa',
+    classification_probability: 0.9,
+    n_detections: 7,
+    distance_arcsec: 1,
+    first_detection: '2023-02-01T00:00:00Z',
+    last_detection: '2023-03-20T00:00:00Z',
+    pre_existing: true,
+    new_activity: true,
+  };
+  const FIRST_TAG = 'first stored detection is before your date';
+  const LAST_TAG = 'last stored detection is after your date';
+
+  it('says what an empty result does and does not mean', async () => {
+    await runQuery({});
+    expect(screen.getByText("In Rubin Scout's database")).toBeInTheDocument();
+    expect(screen.getByText(/object stored within 5″.*ZTF was not queried/)).toBeInTheDocument();
+    expect(screen.getByText(/does not mean the position is empty/)).toBeInTheDocument();
+    expect(screen.queryByText(/ZTF history/i)).not.toBeInTheDocument();
+  });
+
+  it('labels an ALeRCE row and links to it', async () => {
+    await runQuery({ database_matches: [row] });
+    expect(screen.getByText('Source: ALeRCE')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /View on ALeRCE/ })).toHaveAttribute('href', row.alerce_url);
+    expect(screen.getByText(FIRST_TAG)).toBeInTheDocument();
+    expect(screen.getByText(LAST_TAG)).toBeInTheDocument();
+    expect(screen.getByText(/7 detections stored/)).toBeInTheDocument();
+  });
+
+  it('labels a TNS row, without an ALeRCE link or a detection count', async () => {
+    await runQuery({
+      database_matches: [
+        { ...row, oid: 'AT2026frd', broker_source: 'tns', alerce_url: null, n_detections: 1 },
+      ],
+    });
+    expect(screen.getByText('Source: TNS')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /View on ALeRCE/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d+ detections stored/)).not.toBeInTheDocument();
+    // stored as midnight UTC: must not become 31 Jan in a western time zone
+    expect(screen.getByText(/Discovered: 01 Feb 2023 \(the only date stored\)/)).toBeInTheDocument();
+  });
+
+  it('says that a missing tag does not mean the source was quiet', async () => {
+    await runQuery({ database_matches: [{ ...row, pre_existing: false, new_activity: false }] });
+    expect(screen.queryByText(FIRST_TAG)).not.toBeInTheDocument();
+    expect(screen.queryByText(LAST_TAG)).not.toBeInTheDocument();
+    expect(screen.getByText(/A missing tag does not mean the source was quiet/)).toBeInTheDocument();
+  });
+});
+
+describe('Follow-up planner: visibility', () => {
+  it('shows the dates of the dark window', async () => {
+    await runQuery({});
+    expect(screen.getByText(/22 Dec 13:15 UTC – 23 Dec 00:05 UTC/)).toBeInTheDocument();
+    expect(screen.getByText('55.3°')).toBeInTheDocument();
+  });
+
+  it('handles a night with no darkness', async () => {
+    await runQuery({
+      visibility: {
+        ...response.visibility,
+        observable: false,
+        max_altitude: null,
+        dark_start: null,
+        dark_end: null,
+        observable_hours: 0,
+      },
+    });
+    expect(screen.getByText('No astronomical darkness this night')).toBeInTheDocument();
+    expect(screen.queryByText('—°')).not.toBeInTheDocument();
+  });
+});
+
+describe('Follow-up planner: reproducible query', () => {
+  const command = () => screen.getByText(/^curl /).textContent;
+
+  it('keeps the parameters of the shown result when the form is edited', async () => {
+    await runQuery({});
+    const before = command();
+    expect(before).toContain('ra=88.8&dec=7.4&mjd=60000&radius_arcsec=5&observatory_key=devasthal');
+
+    await userEvent.type(screen.getByPlaceholderText('83.82'), '1');
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'paranal');
+    expect(command()).toBe(before);
+    expect(screen.getByText(/Visibility depends on the date this is run/)).toBeInTheDocument();
+  });
+
+  it('includes the custom site', async () => {
+    getIlmtFollowup.mockResolvedValue(response);
+    render(<FollowUpPlanner />);
+    await userEvent.type(screen.getByPlaceholderText('83.82'), '88.8');
+    await userEvent.type(screen.getByPlaceholderText('22.01'), '7.4');
+    await userEvent.type(screen.getByPlaceholderText('60300'), '60000');
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'custom');
+    await userEvent.type(screen.getByPlaceholderText('29.36'), '10');
+    await userEvent.type(screen.getByPlaceholderText('79.69'), '20');
+    await userEvent.click(screen.getByRole('button', { name: /Run Follow-Up Query/ }));
+    await screen.findByText('SIMBAD Cross-match');
+    expect(command()).toContain('observatory_key=custom&obs_lat=10&obs_lon=20&obs_elevation=0');
   });
 });

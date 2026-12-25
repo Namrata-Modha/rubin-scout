@@ -89,7 +89,7 @@ This score is stored for all detections and can be used for quality filtering, t
 
 **Not active yet.** No GW event in Rubin Scout carries a sky position, so no spatial matching between GW events and transients takes place. This section describes the search that will apply once skymaps are ingested. Fast radio bursts are not matched against GW events either, by time or by position.
 
-**Follow-up planner:** the planner lists GW events from the 30 days before an observation. An event with no sky position is shown as "sky position not compared" and does not affect the recommendation.
+**Follow-up planner:** the planner lists GW events from the 30 days before an observation. An event with no sky position is shown as "sky position not compared". The planner does not recommend whether to observe. Its list of objects comes only from Rubin Scout's own database, a limited selection of TNS and ALeRCE objects. ZTF is not queried, so an empty list does not mean that nothing was detected there.
 
 **How it will work:** For a chosen GW event, the system queries the database for optical transients that fall within the event's credible sky region and a configurable time window.
 

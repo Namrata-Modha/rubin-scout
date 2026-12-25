@@ -51,10 +51,13 @@ indexes); storage is bounded by stripping heavy payload blobs, not by deleting r
 **Gravitational wave counterpart search**  
 All public LIGO/Virgo/KAGRA events from GWTC (GWOSC) are ingested automatically, and the counterpart-search infrastructure — a PostGIS `ST_DWithin` query that finds optical transients within a skymap's credible region and persists them as candidates — is in place. However, sky-localization ingestion (parsing per-event skymaps into each event's centre and 90% area) is **not yet implemented**, so no ingested event currently carries localization. Until it lands, `POST /api/gw/events/{id}/crossmatch` returns **HTTP 422** (localization unavailable) rather than a spatially unfiltered candidate list. `GET /api/gw/events/{id}/candidates` reads any previously computed candidates.
 
-The same gap applies to the follow-up planner (`GET /api/ilmt/followup`): it lists GW events from the 30 days before the observation, but with no sky position to compare they are returned separately, in `gw_not_compared`, and do not affect the recommendation. Fast radio bursts are not matched against GW events, by time or by position.
+The same gap applies to the follow-up planner (`GET /api/ilmt/followup`): it lists GW events from the 30 days before the observation, but with no sky position to compare they are returned separately, in `gw_not_compared`. Events that GWOSC no longer serves are left out. Fast radio bursts are not matched against GW events, by time or by position.
+
+**Follow-up planner**  
+`GET /api/ilmt/followup` reports what was checked for a sky position and gives no verdict. `database_matches` is a cone search of Rubin Scout's own objects table, a limited selection of TNS and ALeRCE objects: ZTF is not queried, the live Fink alerts are not searched, and CHIME/FRB bursts are left out because their positions are only known to arcminutes. An empty result therefore does not mean that nothing was ever detected there. An unknown `observatory_key`, or `custom` without coordinates, returns HTTP 422.
 
 **Observatory visibility planning**  
-`GET /api/alerts/{oid}/visibility` computes an hourly altitude curve, astronomical dark window (sun < −18°), moon separation, and observable flag (target > 30° for ≥1 hr during dark time) for any observer location. Built-in presets:
+`GET /api/alerts/{oid}/visibility` computes an hourly altitude curve, astronomical dark window (sun < −18°), peak altitude in darkness, moon separation, and observable flag (target > 30° for ≥1 hr in total during dark time) for any observer location. It covers one night: the one in progress at the site, otherwise the next, or the night starting on a given local date. The dark window and hours are sampled every 5 minutes. When the sun never reaches −18° there is no dark window and no peak altitude. Weather and telescope pointing limits are not considered; the ILMT, for example, only sees a narrow strip through its zenith. Built-in presets:
 
 | Observatory | Location |
 |-------------|----------|
@@ -74,7 +77,7 @@ GET /api/alerts/recent          Paginated alert list with filters
 GET /api/alerts/{oid}           Full object detail + light curve + probabilities
 GET /api/alerts/{oid}/visibility Observatory visibility computation
 GET /api/alerts/conesearch/query PostGIS cone search (ra, dec, radius_arcsec)
-GET /api/ilmt/followup          ILMT follow-up planner (ZTF history, SIMBAD, GW events from the previous 30 days, observatory visibility, recommendation)
+GET /api/ilmt/followup          Follow-up planner (matches in Rubin Scout's own database, SIMBAD, GW events from the previous 30 days, observatory visibility; no verdict)
 GET /api/observatories          Observatory preset list
 GET /api/gw/events              All GW events with candidate counts
 GET /api/gw/stats               Ingested GW event counts by significance tier
@@ -193,7 +196,7 @@ If you use Rubin Scout data in research, cite the upstream sources:
 
 ---
 
-Unlike primary brokers, Rubin Scout is a downstream aggregator — it ingests classified alert streams from Fink/ZTF and catalog feeds from TNS and ALeRCE, rather than processing raw telescope data. Observatory visibility planning is embedded directly alongside alert data so researchers do not need a separate Target Observation Manager instance.
+Unlike primary brokers, Rubin Scout is a downstream aggregator — it ingests classified alert streams from Fink/ZTF and catalog feeds from TNS and ALeRCE, rather than processing raw telescope data. Observatory visibility is shown alongside alert data. Rubin Scout does not manage targets or observations, so it does not replace a Target Observation Manager.
 
 *Rubin Scout is an independent open-source project and is not affiliated with the Vera C. Rubin Observatory or the LSST project.*
 

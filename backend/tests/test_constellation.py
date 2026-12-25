@@ -275,7 +275,7 @@ async def test_cone_search_results_have_a_constellation():
 
 
 @pytest.mark.anyio
-async def test_ilmt_followup_ztf_history_has_a_constellation(monkeypatch):
+async def test_ilmt_followup_database_matches_have_a_constellation(monkeypatch):
     from app.api import alerts as alerts_api
 
     monkeypatch.setattr(alerts_api, "_compute_visibility", lambda *a, **k: {"observable": True})
@@ -283,21 +283,21 @@ async def test_ilmt_followup_ztf_history_has_a_constellation(monkeypatch):
     row = SimpleNamespace(
         oid="ZTF26aavkpsy", ra=ORION[0], dec=ORION[1], classification="SNIa",
         classification_probability=0.9, first_detection=None, last_detection=None,
-        n_detections=3, alert_url=None, distance_arcsec=1.0,
+        n_detections=3, broker_source="alerce", distance_arcsec=1.0,
     )
-    ztf = MagicMock()
-    ztf.fetchall.return_value = [row]
+    stored = MagicMock()
+    stored.fetchall.return_value = [row]
     gw = MagicMock()
     gw.scalars.return_value.all.return_value = []
     session = MagicMock()
-    session.execute = AsyncMock(side_effect=[ztf, gw])
+    session.execute = AsyncMock(side_effect=[stored, gw])
 
     response = await _call(
         session, "get", "/api/ilmt/followup", params={"ra": 88.8, "dec": 7.4, "mjd": 60000}
     )
 
     assert response.status_code == 200
-    assert response.json()["ztf_history"][0]["constellation"] == "Orion"
+    assert response.json()["database_matches"][0]["constellation"] == "Orion"
 
 
 def _live_row(ra=266.695, dec=-24.062, payload=None):

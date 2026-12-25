@@ -1,6 +1,5 @@
 """
-Tests for the ILMT follow-up planner in app/api/alerts.py: the recommendation
-rules (pure functions) and GET /api/ilmt/followup.
+Tests for the follow-up planner in app/api/alerts.py: GET /api/ilmt/followup.
 
 No database and no network: the session is a mock and SIMBAD hosts are faked.
 """
@@ -13,95 +12,10 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.api import alerts as alerts_api
-from app.api.alerts import _build_recommendation, _mjd_to_datetime
+from app.api.alerts import _mjd_to_datetime
 from app.database import get_db
 from app.enrichment.crossmatch import EnrichmentService, SimbadUnavailable
 from app.main import app
-
-# ---------------------------------------------------------------------------
-# _build_recommendation
-# ---------------------------------------------------------------------------
-
-def test_priority_followup_gw_coincidence():
-    """A GW-coincident position should always yield PRIORITY_FOLLOWUP."""
-    code, reason = _build_recommendation(
-        ztf_history=[],
-        simbad=None,
-        gw_coincidence=[{"superevent_id": "GW231123"}],
-        visibility={"observable": True},
-        simbad_checked=True,
-    )
-    assert code == "PRIORITY_FOLLOWUP"
-    assert reason  # non-empty explanation
-
-
-def test_likely_known_known_qso():
-    """Pre-existing QSO with no new activity → LIKELY_KNOWN."""
-    code, reason = _build_recommendation(
-        ztf_history=[{
-            "pre_existing": True,
-            "new_activity": False,
-            "classification": "QSO",
-        }],
-        simbad={
-            "name": "SDSS J123",
-            "type": "QSO",
-            "distance_arcsec": 2.1,
-        },
-        gw_coincidence=[],
-        visibility={"observable": True},
-        simbad_checked=True,
-    )
-    assert code == "LIKELY_KNOWN"
-    assert reason
-
-
-def test_needs_more_data_no_history():
-    """No ZTF history, no SIMBAD → NEEDS_MORE_DATA."""
-    code, reason = _build_recommendation(
-        ztf_history=[],
-        simbad=None,
-        gw_coincidence=[],
-        visibility={"observable": True},
-        simbad_checked=True,
-    )
-    assert code == "NEEDS_MORE_DATA"
-    assert reason
-
-
-def test_priority_followup_new_kilonova():
-    """New activity from a KN candidate → PRIORITY_FOLLOWUP."""
-    code, reason = _build_recommendation(
-        ztf_history=[{
-            "pre_existing": False,
-            "new_activity": True,
-            "classification": "KN",
-        }],
-        simbad=None,
-        gw_coincidence=[],
-        visibility={"observable": True},
-        simbad_checked=True,
-    )
-    assert code == "PRIORITY_FOLLOWUP"
-    assert reason
-
-
-def test_needs_more_data_not_observable():
-    """ZTF history present but target not observable → NEEDS_MORE_DATA."""
-    code, reason = _build_recommendation(
-        ztf_history=[{
-            "pre_existing": True,
-            "new_activity": True,
-            "classification": "SNIa",
-        }],
-        simbad=None,
-        gw_coincidence=[],
-        visibility={"observable": False},
-        simbad_checked=True,
-    )
-    assert code == "NEEDS_MORE_DATA"
-    assert reason
-
 
 # ---------------------------------------------------------------------------
 # _mjd_to_datetime
@@ -115,19 +29,6 @@ def test_mjd_to_datetime_gw170817():
     dt = _mjd_to_datetime(57982.5)
     assert dt.year == 2017
     assert dt.month == 8
-
-
-def test_likely_known_with_unknown_separation_does_not_crash():
-    """A SIMBAD match with no computable separation (None) still explains itself."""
-    code, reason = _build_recommendation(
-        ztf_history=[{"pre_existing": True, "new_activity": False, "classification": "QSO"}],
-        simbad={"name": "SDSS J123", "type": "QSO", "distance_arcsec": None},
-        gw_coincidence=[],
-        visibility={"observable": True},
-        simbad_checked=True,
-    )
-    assert code == "LIKELY_KNOWN"
-    assert "SDSS J123" in reason and "separation" not in reason
 
 
 # ---------------------------------------------------------------------------
@@ -149,27 +50,44 @@ def _gw(superevent_id, **properties):
     )
 
 
+def _row(oid, broker_source, classification="SNIa", first=-10, last=10):
+    """A stored object; first and last are days from the queried MJD."""
+    return SimpleNamespace(
+        oid=oid, ra=RA, dec=DEC, classification=classification,
+        classification_probability=0.9, n_detections=3, distance_arcsec=1.0,
+        first_detection=_mjd_to_datetime(MJD + first),
+        last_detection=_mjd_to_datetime(MJD + last),
+        broker_source=broker_source,
+        alert_url=None,
+    )
+
+
 @pytest.fixture
 def followup(monkeypatch):
-    """Call the endpoint with the given GW rows and SIMBAD host behaviour
-    (an exception to raise, a match dict, or None for "no match")."""
+    """Call the endpoint with the given GW rows, SIMBAD host behaviour (an
+    exception to raise, a match dict, or None for "no match") and stored objects.
+    Extra keyword arguments are query parameters. call.session is the mock
+    database session of the last call, call.observer what visibility was asked."""
 
-    async def call(gw_events=(), simbad=None):
+    async def call(gw_events=(), simbad=None, objects=(), status=200, **params):
         def host(self, *_args):
             if isinstance(simbad, Exception):
                 raise simbad
             return simbad
 
         monkeypatch.setattr(EnrichmentService, "_query_simbad_host", host)
-        monkeypatch.setattr(
-            alerts_api, "_compute_visibility", lambda *a, **k: {"observable": True}
-        )
-        ztf = MagicMock()
-        ztf.fetchall.return_value = []
+        def visibility(ra, dec, lat, lon, *_args):
+            call.observer = (lat, lon)
+            return {"observable": True}
+
+        monkeypatch.setattr(alerts_api, "_compute_visibility", visibility)
+        stored = MagicMock()
+        stored.fetchall.return_value = list(objects)
         gw = MagicMock()
         gw.scalars.return_value.all.return_value = list(gw_events)
         session = MagicMock()
-        session.execute = AsyncMock(side_effect=[ztf, gw])
+        session.execute = AsyncMock(side_effect=[stored, gw])
+        call.session = session
 
         async def mock_db():
             yield session
@@ -179,14 +97,106 @@ def followup(monkeypatch):
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
                 response = await client.get(
-                    "/api/ilmt/followup", params={"ra": RA, "dec": DEC, "mjd": MJD}
+                    "/api/ilmt/followup", params={"ra": RA, "dec": DEC, "mjd": MJD, **params}
                 )
         finally:
             app.dependency_overrides.pop(get_db, None)
-        assert response.status_code == 200
+        assert response.status_code == status
         return response.json()
 
     return call
+
+
+@pytest.mark.asyncio
+async def test_no_verdict_is_returned(followup):
+    body = await followup()
+
+    assert set(body) == {
+        "query", "database_matches", "simbad", "simbad_status", "simbad_message",
+        "gw_coincidence", "gw_not_compared", "visibility",
+    }  # in particular no recommendation and no recommendation_reason
+
+
+# --- Objects in our own database ---
+
+
+@pytest.mark.asyncio
+async def test_chime_frb_rows_are_not_listed(followup):
+    body = await followup(objects=[
+        _row("FRB20190701D", "chimefrb", classification="FRB"),
+        _row("ZTF26aavkpsy", "alerce"),
+    ])
+
+    assert [m["oid"] for m in body["database_matches"]] == ["ZTF26aavkpsy"]
+
+
+@pytest.mark.asyncio
+async def test_only_alerce_rows_link_to_alerce(followup):
+    body = await followup(objects=[
+        _row("AT2026frd", "tns"),
+        _row("ZTF26aavkpsy", "alerce"),
+        _row("ZTF26bbbbbbb", "ALeRCE"),  # spelling used by ingest_alerce_cron.py
+        _row("ZTF26ccccccc", None),
+    ])
+
+    assert [(m["oid"], m["broker_source"], m["alerce_url"]) for m in body["database_matches"]] == [
+        ("AT2026frd", "tns", None),
+        ("ZTF26aavkpsy", "alerce", "https://alerce.online/object/ZTF26aavkpsy"),
+        ("ZTF26bbbbbbb", "ALeRCE", "https://alerce.online/object/ZTF26bbbbbbb"),
+        ("ZTF26ccccccc", None, None),
+    ]
+
+
+# --- Observatory ---
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"observatory_key": "atlantis"},
+        {"observatory_key": "custom"},
+        {"observatory_key": "custom", "obs_lat": 10.0},
+        {"observatory_key": "custom", "obs_lon": 10.0},
+    ],
+    ids=["unknown", "custom-no-coordinates", "custom-no-lon", "custom-no-lat"],
+)
+async def test_unusable_observatory_is_rejected(followup, params):
+    body = await followup(status=422, **params)
+
+    assert "observatory_key" in body["detail"]
+    followup.session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "params, name, observer",
+    [
+        ({}, "Devasthal (ARIES/ILMT)", (29.3617, 79.6862)),
+        ({"observatory_key": "paranal"}, "Paranal (VLT)", (-24.6275, -70.4044)),
+        (
+            {"observatory_key": "custom", "obs_lat": 0.0, "obs_lon": 0.0},
+            "Custom location", (0.0, 0.0),
+        ),
+    ],
+    ids=["default", "preset", "custom-at-zero"],
+)
+async def test_visibility_is_for_the_selected_observatory(followup, params, name, observer):
+    body = await followup(**params)
+
+    assert body["visibility"]["observatory_name"] == name
+    assert followup.observer == observer
+
+
+# --- Gravitational waves ---
+
+
+@pytest.mark.asyncio
+async def test_retired_gw_events_are_excluded(followup):
+    await followup()
+
+    gw_query = followup.session.execute.await_args_list[1].args[0]
+    assert "gw_events.retired_at IS NULL" in str(gw_query.whereclause)
 
 
 @pytest.mark.asyncio
@@ -200,15 +210,12 @@ def followup(monkeypatch):
     ids=["no-keys", "null-position", "centre-without-area"],
 )
 async def test_unlocalized_gw_event_is_not_a_coincidence(followup, properties):
-    without_gw = await followup()
     body = await followup([_gw("GW_UNLOCALIZED", **properties)])
 
     assert body["gw_coincidence"] == []
     assert [(e["superevent_id"], e["note"]) for e in body["gw_not_compared"]] == [
         ("GW_UNLOCALIZED", NOT_COMPARED)
     ]
-    assert body["recommendation"] == without_gw["recommendation"] == "NEEDS_MORE_DATA"
-    assert body["recommendation_reason"] == without_gw["recommendation_reason"]
 
 
 @pytest.mark.asyncio
@@ -223,9 +230,7 @@ async def test_gw_event_localized_around_the_position_is_a_coincidence(followup)
     assert event["superevent_id"] == "GW_INSIDE"
     assert event["separation_deg"] == 2.0
     assert event["credible_radius_deg"] == 5.64
-    assert body["recommendation"] == "PRIORITY_FOLLOWUP"
-    assert "GW_INSIDE" in body["recommendation_reason"]
-    assert "GW_UNLOCALIZED" not in body["recommendation_reason"]
+    assert [e["superevent_id"] for e in body["gw_not_compared"]] == ["GW_UNLOCALIZED"]
 
 
 @pytest.mark.asyncio
@@ -236,7 +241,6 @@ async def test_gw_event_localized_elsewhere_is_in_neither_list(followup):
 
     assert body["gw_coincidence"] == []
     assert body["gw_not_compared"] == []  # it was compared
-    assert body["recommendation"] == "NEEDS_MORE_DATA"
 
 
 @pytest.mark.asyncio
@@ -246,8 +250,6 @@ async def test_simbad_no_match_is_reported_as_checked(followup):
     assert body["simbad"] is None
     assert body["simbad_status"] == "no_match"
     assert body["simbad_message"] is None
-    assert "no SIMBAD counterpart" in body["recommendation_reason"]
-    assert UNAVAILABLE not in body["recommendation_reason"]
 
 
 @pytest.mark.asyncio
@@ -257,10 +259,6 @@ async def test_simbad_all_hosts_down_is_reported_as_not_checked(followup):
     assert body["simbad"] is None
     assert body["simbad_status"] == "unavailable"
     assert body["simbad_message"] == UNAVAILABLE
-    assert body["recommendation"] == "NEEDS_MORE_DATA"
-    assert UNAVAILABLE in body["recommendation_reason"]
-    assert "no SIMBAD counterpart" not in body["recommendation_reason"]
-    assert "uncharacterised" not in body["recommendation_reason"]
 
 
 @pytest.mark.asyncio
@@ -272,18 +270,10 @@ async def test_simbad_match_is_reported(followup):
     assert body["simbad_message"] is None
 
 
-@pytest.mark.parametrize(
-    "ztf_history, gw_coincidence, code",
-    [
-        ([], [{"superevent_id": "GW1"}], "PRIORITY_FOLLOWUP"),
-        ([{"pre_existing": True, "new_activity": True}], [], "PRIORITY_FOLLOWUP"),
-        ([{"pre_existing": True, "new_activity": False}], [], "LIKELY_KNOWN"),
-        ([], [], "NEEDS_MORE_DATA"),
-    ],
-)
-def test_every_reason_says_when_simbad_was_not_checked(ztf_history, gw_coincidence, code):
-    got, reason = _build_recommendation(
-        ztf_history, None, gw_coincidence, {"observable": True}, simbad_checked=False
-    )
-    assert got == code
-    assert reason.endswith(f"{UNAVAILABLE}.")
+@pytest.mark.asyncio
+async def test_simbad_match_with_unknown_separation(followup):
+    """SIMBAD can return a match with no usable position."""
+    body = await followup(simbad={"name": "M31", "otype": "Galaxy", "distance_arcsec": None})
+
+    assert body["simbad"]["distance_arcsec"] is None
+    assert body["simbad_status"] == "match"

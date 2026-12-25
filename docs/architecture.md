@@ -147,7 +147,9 @@ Once an event has a sky position, the search will:
 
 There is no time-only fallback: an event without a sky position gets the 422, not a list of transients that merely happened around the same time.
 
-**Follow-up planner:** `GET /api/ilmt/followup` compares a position with the GW events of the previous 30 days. Only events whose sky region was compared and contains the position go in `gw_coincidence` and can affect the recommendation. Events with no sky position, which today is all of them, go in `gw_not_compared`.
+**Follow-up planner:** `GET /api/ilmt/followup` compares a position with the GW events of the previous 30 days. Only events whose sky region was compared and contains the position go in `gw_coincidence`. Events with no sky position, which today is all of them, go in `gw_not_compared`. Events with `retired_at` set are in neither.
+
+The planner gives no verdict. Its `database_matches` are a cone search of the `objects` table, without the CHIME/FRB rows (their positions are only known to arcminutes). ZTF is not queried and `alerts_live` (the Fink alerts) is not searched, so an empty list does not mean that nothing was detected there.
 
 **Fast radio bursts** are not matched against GW events, by time or by position.
 

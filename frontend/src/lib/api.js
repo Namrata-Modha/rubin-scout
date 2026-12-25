@@ -138,22 +138,10 @@ export async function getVisibility(oid, { lat, lon, elevation = 0, date = null 
 }
 
 /**
- * ILMT follow-up planner — returns ZTF history, SIMBAD cross-match, GW
- * events from the previous 30 days (position-matched ones separate from those
- * with no position to compare), observatory visibility, and a recommendation.
- * simbad_status is "match", "no_match" or "unavailable" (not checked).
- *
- * @param {object} opts
- * @param {number} opts.ra - Right Ascension in degrees
- * @param {number} opts.dec - Declination in degrees
- * @param {number} opts.mjd - Modified Julian Date of observation
- * @param {number} [opts.radiusArcsec=5.0] - Cone-search radius in arcseconds
- * @param {string} [opts.observatoryKey] - Preset key from /api/observatories, or "custom"
- * @param {number} [opts.obsLat] - Custom observer latitude (required when observatoryKey="custom")
- * @param {number} [opts.obsLon] - Custom observer longitude (required when observatoryKey="custom")
- * @param {number} [opts.obsElevation=0] - Custom observer elevation in metres
+ * Path and query string of a follow-up planner request. Shared with the page's
+ * curl command so that both always describe the same request.
  */
-export async function getIlmtFollowup({
+export function ilmtFollowupPath({
   ra,
   dec,
   mjd,
@@ -170,5 +158,27 @@ export async function getIlmtFollowup({
     if (obsLon != null) params.set("obs_lon", obsLon);
     params.set("obs_elevation", obsElevation);
   }
-  return fetchJSON(`/ilmt/followup?${params}`);
+  return `/ilmt/followup?${params}`;
+}
+
+/**
+ * Follow-up planner: facts about a sky position, with no verdict. Returns
+ * database_matches (objects in Rubin Scout's own database; ZTF is not queried),
+ * the SIMBAD cross-match, GW events from the previous 30 days
+ * (position-matched ones separate from those with no position to compare), and
+ * visibility for the night in progress at the observatory, otherwise the next.
+ * simbad_status is "match", "no_match" or "unavailable" (not checked).
+ *
+ * @param {object} opts
+ * @param {number} opts.ra - Right Ascension in degrees
+ * @param {number} opts.dec - Declination in degrees
+ * @param {number} opts.mjd - Modified Julian Date of observation
+ * @param {number} [opts.radiusArcsec=5.0] - Cone-search radius in arcseconds
+ * @param {string} [opts.observatoryKey] - Preset key from /api/observatories, or "custom"
+ * @param {number} [opts.obsLat] - Custom observer latitude (required when observatoryKey="custom")
+ * @param {number} [opts.obsLon] - Custom observer longitude (required when observatoryKey="custom")
+ * @param {number} [opts.obsElevation=0] - Custom observer elevation in metres
+ */
+export async function getIlmtFollowup(opts) {
+  return fetchJSON(ilmtFollowupPath(opts));
 }
