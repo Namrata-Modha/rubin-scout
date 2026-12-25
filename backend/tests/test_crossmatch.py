@@ -1,8 +1,8 @@
 """
-Unit tests for SIMBAD enrichment: FRB exclusion and thread offload.
+Unit tests for SIMBAD enrichment: the lookup itself, its limits and host fallback.
 
-No network and no database: the blocking SIMBAD call and the rate-limit sleep
-are patched, and Object instances are constructed in memory.
+No database, and no network beyond 127.0.0.1: SIMBAD's HTTP answers and the
+rate-limit sleep are faked, and Object instances are constructed in memory.
 """
 from unittest.mock import AsyncMock, patch
 
@@ -10,28 +10,6 @@ import pytest
 
 from app.enrichment.crossmatch import SIMBAD_RATE_LIMIT_SECONDS, EnrichmentService
 from app.models.models import Object
-
-# ---------------------------------------------------------------------------
-# The blocking SIMBAD query is offloaded to a worker thread
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_enrich_object_offloads_blocking_query_to_thread():
-    svc = EnrichmentService()
-    session = AsyncMock()
-
-    with patch(
-        "app.enrichment.crossmatch.asyncio.to_thread",
-        new=AsyncMock(return_value=None),
-    ) as to_thread:
-        await svc.enrich_object(session, "oid1", 10.0, 20.0)
-
-    to_thread.assert_awaited_once()
-    # The function handed to the worker thread must be the sync SIMBAD query.
-    assert to_thread.await_args.args[0] == svc._query_simbad_host
-    # No match -> no DB write attempted.
-    session.execute.assert_not_called()
-
 
 # ---------------------------------------------------------------------------
 # enrich_batch applies a real (non-blocking) rate-limit delay
@@ -79,6 +57,8 @@ async def test_enrich_batch_skips_frb_objects():
 # ---------------------------------------------------------------------------
 
 import asyncio  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
 from unittest.mock import MagicMock  # noqa: E402
 
 import app.enrichment.crossmatch as xm  # noqa: E402
@@ -93,9 +73,8 @@ async def test_a_hung_simbad_call_is_cut_off_at_the_per_call_timeout():
     svc = EnrichmentService()
     session = AsyncMock()
 
-    with patch.object(xm, "SIMBAD_CALL_TIMEOUT_SECONDS", 0.05), patch(
-        "app.enrichment.crossmatch.asyncio.to_thread", new=_never_returns
-    ):
+    svc._query_simbad_host = _never_returns
+    with patch.object(xm, "SIMBAD_CALL_TIMEOUT_SECONDS", 0.05):
         answered = await asyncio.wait_for(svc.enrich_object(session, "oid1", 1.0, 2.0), 5)
 
     assert answered is False
@@ -168,7 +147,7 @@ async def test_no_transaction_is_open_while_waiting_on_simbad():
     session.commit = AsyncMock(side_effect=lambda: events.append("commit"))
     session.execute = AsyncMock()
 
-    def fake_query(host, ra, dec, radius):
+    async def fake_query(host, ra, dec, radius):
         events.append("simbad")
         return {"name": "X", "otype": "Star", "distance_arcsec": 1.0}
 
@@ -206,20 +185,10 @@ async def test_objects_are_snapshotted_so_commit_cannot_break_attribute_access()
 
 import logging  # noqa: E402
 
-import requests  # noqa: E402
-from pyvo.dal.exceptions import DALServiceError  # noqa: E402
-from requests.adapters import HTTPAdapter  # noqa: E402
+import httpx  # noqa: E402
 
 CDS = "simbad.cds.unistra.fr"
 HARVARD = "simbad.harvard.edu"
-EXTRA = "simbad.extra-mirror.example"     # a host a library update might add
-
-
-@pytest.fixture
-def fixed_server_list(monkeypatch):
-    """What astroquery lists, pinned, with an extra host and in another order,
-    so the expectations cannot depend on the installed release."""
-    monkeypatch.setattr(xm.simbad_conf, "servers_list", [EXTRA, HARVARD, CDS])
 
 
 def _objs(n):
@@ -238,13 +207,11 @@ def _by_host(down: set):
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("fixed_server_list")
 async def test_default_host_is_cds_then_the_mirror():
     assert EnrichmentService()._simbad_hosts() == [CDS, HARVARD]
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("fixed_server_list")
 async def test_simbad_server_setting_picks_the_primary_and_the_other_is_the_fallback():
     svc = EnrichmentService()
     with patch("app.enrichment.crossmatch.get_settings") as gs:
@@ -253,39 +220,12 @@ async def test_simbad_server_setting_picks_the_primary_and_the_other_is_the_fall
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("fixed_server_list")
 async def test_an_unknown_simbad_server_falls_back_to_the_default_with_a_warning(caplog):
     svc = EnrichmentService()
     with patch("app.enrichment.crossmatch.get_settings") as gs, caplog.at_level(logging.WARNING):
         gs.return_value.simbad_server = "simbad.example.org"
         assert svc._simbad_hosts() == [CDS, HARVARD]
     assert "simbad.example.org" in caplog.text
-
-
-def test_an_extra_host_in_the_library_list_is_ignored(fixed_server_list, caplog):
-    svc = EnrichmentService()
-    assert xm.SIMBAD_HOSTS == (CDS, HARVARD)
-    assert svc._simbad_hosts() == [CDS, HARVARD]
-    # Not even when SIMBAD_SERVER names it.
-    with patch("app.enrichment.crossmatch.get_settings") as gs, caplog.at_level(logging.WARNING):
-        gs.return_value.simbad_server = EXTRA
-        assert svc._simbad_hosts() == [CDS, HARVARD]
-    assert EXTRA in caplog.text
-
-
-def test_a_host_the_library_no_longer_lists_is_left_out(monkeypatch):
-    monkeypatch.setattr(xm.simbad_conf, "servers_list", [EXTRA, HARVARD])
-    assert EnrichmentService()._simbad_hosts() == [HARVARD]
-
-
-def test_if_the_library_lists_neither_host_calls_fail_instead_of_crashing(monkeypatch):
-    monkeypatch.setattr(xm.simbad_conf, "servers_list", [EXTRA])
-    xm._simbad_clients.clear()
-    svc = EnrichmentService()
-    assert svc._simbad_hosts() == [CDS, HARVARD]
-    with pytest.raises(xm.SimbadUnavailable):
-        svc._query_simbad_host(CDS, 1.0, 2.0)       # the real client refuses the name
-    assert xm._simbad_clients == {}
 
 
 @pytest.mark.asyncio
@@ -318,7 +258,6 @@ async def test_a_healthy_primary_never_touches_the_mirror(caplog):
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("fixed_server_list")
 async def test_both_hosts_failing_still_ends_the_step_after_three_failures(caplog):
     svc = EnrichmentService()
     svc.enrich_object, calls = _by_host(down={CDS, HARVARD})
@@ -333,7 +272,6 @@ async def test_both_hosts_failing_still_ends_the_step_after_three_failures(caplo
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("fixed_server_list")
 async def test_the_mirror_failing_after_the_switch_counts_toward_the_stop():
     """CDS fails once, the mirror answers once, then the mirror dies: the
     consecutive count restarts at the answer and still reaches the cap."""
@@ -353,210 +291,274 @@ async def test_the_mirror_failing_after_the_switch_counts_toward_the_stop():
     assert calls == [CDS, HARVARD] + [HARVARD] * xm.SIMBAD_MAX_CONSECUTIVE_TIMEOUTS
 
 
-# --- failures are reported as failures, not as "no match" -------------------
+# --- the lookup: one request, and the type comes with it ---------------------
 
-@pytest.mark.parametrize(
-    "exc",
-    [
-        DALServiceError("Unable to access the capabilities endpoint at:\n- https://x"),
-        requests.ConnectTimeout("connect timed out"),
-        requests.ConnectionError("refused"),
-        TimeoutError("slow"),
-        OSError("network is unreachable"),
-    ],
-)
-def test_network_level_failures_raise_simbad_unavailable_instead_of_returning_none(exc):
-    svc = EnrichmentService()
-    client = MagicMock()
-    client.query_region.side_effect = exc
-    with patch("app.enrichment.crossmatch._simbad_client", return_value=client):
-        with pytest.raises(xm.SimbadUnavailable):
-            svc._query_simbad_host(CDS, 1.0, 2.0)
+BETELGEUSE = ("* alf Ori", 88.79293899, 7.407064, "s*r")
 
 
-def test_an_empty_answer_is_none_but_any_other_exception_is_unavailable():
-    svc = EnrichmentService()
-    client = MagicMock()
-    client.query_region.return_value = None
-    with patch("app.enrichment.crossmatch._simbad_client", return_value=client):
-        assert svc._query_simbad_host(CDS, 1.0, 2.0) is None
-    client.query_region.side_effect = ValueError("bad column")
-    with patch("app.enrichment.crossmatch._simbad_client", return_value=client):
-        with pytest.raises(xm.SimbadUnavailable, match="ValueError"):
-            svc._query_simbad_host(CDS, 1.0, 2.0)
+def _answer(*rows, columns=("main_id", "ra", "dec", "otype", "dist")):
+    """SIMBAD's JSON answer. A row may leave out dist, which is not used."""
+    return {
+        "metadata": [{"name": c} for c in columns],
+        "data": [list(row) + [0.0] * (len(columns) - len(row)) for row in rows],
+    }
+
+
+@pytest.fixture
+def simbad_http(monkeypatch):
+    """Fake SIMBAD at the HTTP level. set(outcome): JSON to return, a status
+    code, a text body or an exception to raise. calls lists the requests."""
+    fake = MagicMock(outcome=_answer(), calls=[])
+
+    async def get(self, url, params=None, **_kwargs):
+        fake.calls.append((url, params))
+        outcome = fake.outcome
+        if isinstance(outcome, BaseException):
+            raise outcome
+        request = httpx.Request("GET", url)
+        if isinstance(outcome, int):
+            return httpx.Response(outcome, text="busy", request=request)
+        if isinstance(outcome, str):
+            return httpx.Response(200, text=outcome, request=request)
+        return httpx.Response(200, json=outcome, request=request)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    return fake
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("fixed_server_list")
-async def test_a_failed_adapter_mount_ends_the_step_with_failures_not_a_full_enrichment(caplog):
-    """If the timeout seam breaks (AttributeError on the session mount) every
-    call must count as a host failure -- not read as 'answered, no match'."""
-    xm._simbad_clients.clear()
+async def test_a_lookup_is_one_request_that_includes_the_type(simbad_http):
+    simbad_http.outcome = _answer(BETELGEUSE)
+    match = await EnrichmentService()._query_simbad_host(CDS, 88.7929, 7.40706, 10.0)
 
-    def broken_client():
-        client = MagicMock()
-        client._session.mount.side_effect = AttributeError("'Simbad' object has no attribute '_session'")
-        return client
-
-    svc = EnrichmentService()
-    objs = [Object(oid=f"SN{i}", ra=1.0, dec=2.0, classification="SNIa") for i in range(50)]
-    try:
-        with patch("app.enrichment.crossmatch.SimbadClass", side_effect=broken_client),                 patch("app.enrichment.crossmatch.asyncio.sleep", new=AsyncMock()),                 caplog.at_level(logging.INFO):
-            enriched = await svc.enrich_batch(AsyncMock(), objs)
-    finally:
-        xm._simbad_clients.clear()
-
-    assert enriched == 0
-    assert "Enriched 50/50" not in caplog.text
-    assert f"no host answered ({CDS}, {HARVARD})" in caplog.text
-    assert f"failed {xm.SIMBAD_MAX_CONSECUTIVE_TIMEOUTS} times in a row" in caplog.text
+    assert (match["name"], match["otype"]) == ("* alf Ori", "s*r")
+    [(url, params)] = simbad_http.calls
+    assert url == f"https://{CDS}/simbad/sim-tap/sync"
+    assert "otype" in params["QUERY"]
+    assert "CIRCLE('ICRS', 88.79290000, 7.40706000, 0.00277778)" in params["QUERY"]
+    assert params["QUERY"].endswith("ORDER BY dist")  # so TOP 1 is the nearest
 
 
-def test_simbad_tap_service_shares_the_clients_session():
-    """The timeout adapter is mounted on client._session; that only bites if
-    astroquery hands the same session to pyvo's TAPService. A library change
-    that breaks this must fail here, not silently drop the timeout."""
-    from astroquery.simbad import SimbadClass
+@pytest.mark.asyncio
+@pytest.mark.parametrize("otype", [None, ""], ids=["null", "empty"])
+async def test_a_match_without_a_type_has_type_none(simbad_http, otype):
+    simbad_http.outcome = _answer(("X", 1.0, 2.0, otype))
+    match = await EnrichmentService()._query_simbad_host(CDS, 1.0, 2.0)
+    assert match["name"] == "X"
+    assert match["otype"] is None
 
-    client = SimbadClass()
-    client.server = CDS
-    assert client.tap._session is client._session
+
+@pytest.mark.asyncio
+async def test_a_missing_type_is_stored_as_null(simbad_http):
+    simbad_http.outcome = _answer(("X", 1.0, 2.0, None))
+    session = AsyncMock()
+    assert await EnrichmentService().enrich_object(session, "SN1", 1.0, 2.0) is True
+    values = session.execute.await_args.args[0].compile().params
+    assert values["cross_match_name"] == "X"
+    assert values["cross_match_type"] is None
+
+
+def test_old_rows_with_the_made_up_type_are_served_as_null():
+    assert Object(oid="SN1", cross_match_type="unknown").to_dict()["cross_match_type"] is None
+    assert Object(oid="SN1", cross_match_type="QSO").to_dict()["cross_match_type"] == "QSO"
+
+
+def test_notifications_accept_a_match_without_a_type():
+    from app.notifications.service import NotificationService
+
+    untyped = Object(oid="SN1", cross_match_name="X", cross_match_type=None)
+    variable = Object(oid="SN2", cross_match_name="Y", cross_match_type="V*")
+    kept = NotificationService()._filter_objects(
+        [untyped, variable], {"exclude_known_variables": True}
+    )
+    assert kept == [untyped]
+
+
+# --- failures are reported as failures, not as "no match" -------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        httpx.ConnectTimeout("connect timed out"),
+        httpx.ConnectError("refused"),
+        OSError("network is unreachable"),
+        404,
+        503,
+        "<html>down for maintenance</html>",
+        {"unexpected": "shape"},
+        ValueError("a bug"),
+    ],
+    ids=["timeout", "refused", "os", "404", "503", "html", "shape", "bug"],
+)
+async def test_failures_raise_simbad_unavailable_instead_of_returning_none(simbad_http, outcome):
+    simbad_http.outcome = outcome
+    with pytest.raises(xm.SimbadUnavailable) as info:
+        await EnrichmentService()._query_simbad_host(CDS, 1.0, 2.0)
+    assert type(info.value) is xm.SimbadUnavailable
+
+
+@pytest.mark.asyncio
+async def test_only_an_answer_with_no_rows_is_no_match(simbad_http):
+    simbad_http.outcome = _answer()
+    assert await EnrichmentService()._query_simbad_host(CDS, 1.0, 2.0) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _answer((None, 1.0, 2.0, "Star")),
+        _answer(("X", "bad", 2.0, "Star")),
+        _answer((1.0, 2.0), columns=("ra", "dec")),
+    ],
+    ids=["no-name", "bad-position", "missing-columns"],
+)
+async def test_a_row_that_cannot_be_used_is_unreadable(simbad_http, answer):
+    simbad_http.outcome = answer
+    with pytest.raises(xm.SimbadUnreadable):
+        await EnrichmentService()._query_simbad_host(CDS, 1.0, 2.0)
 
 
 @pytest.mark.asyncio
 async def test_enrich_object_reports_an_unavailable_host_as_a_failed_call():
     svc = EnrichmentService()
-    svc._query_simbad_host = MagicMock(side_effect=xm.SimbadUnavailable("down"))
+    svc._query_simbad_host = AsyncMock(side_effect=xm.SimbadUnavailable("down"))
     session = AsyncMock()
     assert await svc.enrich_object(session, "SN1", 1.0, 2.0, host=CDS) is False
     session.execute.assert_not_called()
 
 
-def test_the_single_call_helper_falls_through_to_the_mirror():
+# --- the planner's lookup across hosts --------------------------------------
+
+@pytest.mark.asyncio
+async def test_the_planner_lookup_falls_through_and_names_the_host_that_answered():
     svc = EnrichmentService()
     hit = {"name": "M31", "otype": "Galaxy", "distance_arcsec": 1.0}
 
-    def fake(host, ra, dec, radius):
+    async def fake(host, ra, dec, radius):
         if host == CDS:
             raise xm.SimbadUnavailable("down")
         return hit
 
     svc._query_simbad_host = fake
-    assert svc._query_simbad(1.0, 2.0) == hit
+    assert await svc._query_simbad(1.0, 2.0) == (hit, HARVARD)
 
 
-@pytest.mark.parametrize("first", [None, xm.SimbadUnavailable("down")], ids=["primary", "mirror"])
-def test_the_single_call_helper_returns_none_only_for_no_match(first):
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "first, host", [(None, CDS), (xm.SimbadUnavailable("down"), HARVARD)], ids=["primary", "mirror"]
+)
+async def test_no_match_also_names_the_host(first, host):
     svc = EnrichmentService()
-    svc._query_simbad_host = MagicMock(side_effect=[first, None])
-    assert svc._query_simbad(1.0, 2.0) is None
+    svc._query_simbad_host = AsyncMock(side_effect=[first, None])
+    assert await svc._query_simbad(1.0, 2.0) == (None, host)
 
 
-def test_the_single_call_helper_raises_when_every_host_is_down():
+@pytest.mark.asyncio
+async def test_the_planner_lookup_raises_when_every_host_is_down():
     svc = EnrichmentService()
-    svc._query_simbad_host = MagicMock(side_effect=xm.SimbadUnavailable("down"))
+    svc._query_simbad_host = AsyncMock(side_effect=xm.SimbadUnavailable("down"))
     with pytest.raises(xm.SimbadUnavailable):
-        svc._query_simbad(1.0, 2.0)
-    assert svc._query_simbad_host.call_count == 2
+        await svc._query_simbad(1.0, 2.0)
+    assert svc._query_simbad_host.await_count == 2
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize("second", [None, xm.SimbadUnavailable("down")], ids=["empty", "down"])
-def test_unreadable_rows_are_not_reported_as_no_match(second):
+async def test_unreadable_rows_are_not_reported_as_no_match(second):
     """The first host had rows, so an empty mirror does not settle it."""
     svc = EnrichmentService()
-    svc._query_simbad_host = MagicMock(side_effect=[xm.SimbadUnreadable("bad rows"), second])
+    svc._query_simbad_host = AsyncMock(side_effect=[xm.SimbadUnreadable("bad rows"), second])
     with pytest.raises(xm.SimbadUnreadable):
-        svc._query_simbad(1.0, 2.0)
+        await svc._query_simbad(1.0, 2.0)
 
 
-# --- the real socket timeout --------------------------------------------------
+# --- hosts that accept a connection and never answer --------------------------
 
-def test_timeout_adapter_injects_a_connect_and_read_timeout_when_none_is_given():
-    adapter = xm._TimeoutAdapter((5.0, 10.0))
-    with patch.object(HTTPAdapter, "send", return_value="resp") as send:
-        adapter.send(MagicMock(), stream=True)
-        assert send.call_args.kwargs["timeout"] == (5.0, 10.0)
-        adapter.send(MagicMock(), timeout=99)       # an explicit timeout wins
-        assert send.call_args.kwargs["timeout"] == 99
+@pytest.fixture
+async def silent_hosts(monkeypatch):
+    """Two local servers that accept, read and never answer. .closed collects
+    the hosts whose connection the client has closed."""
+    servers, closed = [], []
 
+    async def swallow(reader, writer):
+        host = "%s:%d" % writer.get_extra_info("sockname")
+        try:
+            while await reader.read(1024):
+                pass
+        except ConnectionError:
+            pass
+        closed.append(host)
+        writer.close()
 
-def test_each_host_gets_its_own_client_with_the_timeout_adapter_mounted():
-    xm._simbad_clients.clear()
-    a, b = xm._simbad_client(CDS), xm._simbad_client(HARVARD)
-    assert a is not b and xm._simbad_client(CDS) is a   # cached per host
-    assert (a.server, b.server) == (CDS, HARVARD)
-    for client in (a, b):
-        for url in ("https://x/", "http://x/"):
-            assert isinstance(client._session.get_adapter(url), xm._TimeoutAdapter)
-
-
-def test_socket_timeouts_are_short_enough_to_release_the_shared_lock_quickly():
-    """pyvo holds one class-wide lock for the whole capabilities request; the
-    connect timeout bounds how long a dead host can keep every host waiting."""
-    assert xm.SIMBAD_CONNECT_TIMEOUT_SECONDS <= 10
-    assert xm.SIMBAD_CONNECT_TIMEOUT_SECONDS + xm.SIMBAD_READ_TIMEOUT_SECONDS <= xm.SIMBAD_CALL_TIMEOUT_SECONDS
-
-
-# --- match selection: the nearest row wins and its real separation is stored ---
-
-from astropy.table import Table  # noqa: E402
+    for _ in range(2):
+        servers.append(await asyncio.start_server(swallow, "127.0.0.1", 0))
+    hosts = ["%s:%d" % s.sockets[0].getsockname() for s in servers]
+    monkeypatch.setattr(xm, "SIMBAD_TAP_URL", "http://{host}/sync")
+    monkeypatch.setattr(EnrichmentService, "_simbad_hosts", lambda self: hosts)
+    yield MagicMock(hosts=hosts, closed=closed)
+    for server in servers:
+        server.close()
 
 
-def _cone_result(rows):
-    """A TAP-shaped SIMBAD result: (main_id, ra_deg, dec_deg, otype) rows."""
-    return Table(
-        rows=rows or None,
-        names=("main_id", "ra", "dec", "otype"),
-        dtype=("U30", "f8", "f8", "U8"),
-    )
+@pytest.mark.asyncio
+async def test_two_silent_hosts_end_within_the_budget_and_leave_nothing_running(
+    silent_hosts, monkeypatch
+):
+    monkeypatch.setattr(xm, "SIMBAD_LOOKUP_BUDGET_SECONDS", 0.6)
+    threads = set(threading.enumerate())
+    start = time.monotonic()
+    with pytest.raises(xm.SimbadUnavailable):
+        await EnrichmentService()._query_simbad(1.0, 2.0)
+    assert 0.5 < time.monotonic() - start < 2.0
+
+    await asyncio.sleep(0.1)  # let the servers notice
+    assert silent_hosts.closed == silent_hosts.hosts  # both asked, both hung up on
+    # asyncio_ is the loop's own idle pool, where host names are resolved.
+    assert not [
+        t for t in set(threading.enumerate()) - threads if not t.name.startswith("asyncio_")
+    ]
 
 
-def _query_with(result, ra=10.0, dec=20.0):
+@pytest.mark.asyncio
+async def test_a_silent_host_cannot_outlast_the_batch_call_limit(silent_hosts, monkeypatch):
+    monkeypatch.setattr(xm, "SIMBAD_CALL_TIMEOUT_SECONDS", 0.2)
     svc = EnrichmentService()
-    client = MagicMock()
-    client.query_region.return_value = result
-    with patch("app.enrichment.crossmatch._simbad_client", return_value=client):
-        return svc._query_simbad_host(CDS, ra, dec)
+    assert await svc.enrich_object(AsyncMock(), "SN1", 1.0, 2.0) is False
+    assert [f.error for f in svc._lookup_failures] == ["CallTimeout"]
 
 
-def test_the_nearer_row_is_chosen_even_when_the_farther_one_comes_first():
-    far = ("FAR", 10.0, 20.0 + 3.0 / 3600, "X")      # 3 arcsec north
-    near = ("NEAR", 10.0, 20.0 + 1.0 / 3600, "Star")  # 1 arcsec north
-    out = _query_with(_cone_result([far, near]))
-    assert out["name"] == "NEAR"
-    assert out["otype"] == "Star"
-    assert out["distance_arcsec"] == pytest.approx(1.0, abs=1e-3)
-
-
-def test_an_offset_source_gets_a_real_separation_above_zero():
-    out = _query_with(_cone_result([("OFF", 10.0, 20.0 + 2.5 / 3600, "Gl")]))
-    assert out["distance_arcsec"] > 0.0
-    assert out["distance_arcsec"] == pytest.approx(2.5, abs=1e-3)
-
-
-def test_ra_offset_is_scaled_by_cos_dec():
-    # 2 arcsec of RA at dec 60 is only ~1 arcsec on the sky.
-    out = _query_with(_cone_result([("E", 10.0 + 2.0 / 3600, 60.0, "Star")]), dec=60.0)
-    assert out["distance_arcsec"] == pytest.approx(1.0, abs=1e-2)
-
-
-def test_sexagesimal_positions_from_the_legacy_votable_are_understood():
-    result = Table(
-        rows=[("A", "00 40 00.0", "+20 00 03.0", "Star")],
-        names=("MAIN_ID", "RA", "DEC", "OTYPE"),
-        dtype=("U10", "U16", "U16", "U8"),
+def test_the_real_limits_add_up():
+    assert xm.SIMBAD_LOOKUP_BUDGET_SECONDS < 20
+    assert (
+        xm.SIMBAD_CONNECT_TIMEOUT_SECONDS + xm.SIMBAD_READ_TIMEOUT_SECONDS
+        <= xm.SIMBAD_CALL_TIMEOUT_SECONDS
     )
-    out = _query_with(result, ra=10.0, dec=20.0)   # 00h40m = 10 deg
-    assert out["distance_arcsec"] == pytest.approx(3.0, abs=1e-2)
 
 
-def test_rows_without_a_usable_position_report_an_unknown_separation_not_zero():
-    result = Table(rows=[("A", "Star")], names=("main_id", "otype"), dtype=("U10", "U8"))
-    out = _query_with(result)
+# --- the separation is real ---------------------------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ra, dec, asked_dec, expected",
+    [
+        (10.0, 20.0 + 2.5 / 3600, 20.0, 2.5),
+        (10.0 + 2.0 / 3600, 60.0, 60.0, 1.0),  # RA is scaled by cos(dec)
+    ],
+    ids=["dec-offset", "ra-offset"],
+)
+async def test_the_separation_is_computed_from_the_position(
+    simbad_http, ra, dec, asked_dec, expected
+):
+    simbad_http.outcome = _answer(("OFF", ra, dec, "G"))
+    out = await EnrichmentService()._query_simbad_host(CDS, 10.0, asked_dec)
+    assert out["distance_arcsec"] == pytest.approx(expected, abs=1e-2)
+
+
+@pytest.mark.asyncio
+async def test_a_match_without_a_position_has_an_unknown_separation_not_zero(simbad_http):
+    simbad_http.outcome = _answer(("A", None, None, "Star"))
+    out = await EnrichmentService()._query_simbad_host(CDS, 10.0, 20.0)
     assert out["name"] == "A"
     assert out["distance_arcsec"] is None
-
-
-def test_no_rows_still_returns_none():
-    assert _query_with(_cone_result([])) is None
-    assert _query_with(None) is None

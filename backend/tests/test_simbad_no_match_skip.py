@@ -6,11 +6,10 @@ No network, no database: a fake clock, fake SIMBAD hosts and a fake session.
 """
 import asyncio
 import logging
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
-import requests
-from astropy.table import Table
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
@@ -48,7 +47,7 @@ class FakeHosts:
     def set_all(self, value):
         self.behaviour = {CDS: value, HARVARD: value}
 
-    def __call__(self, host, ra, dec, radius):
+    async def __call__(self, host, ra, dec, radius):
         self.calls.append(host)
         value = self.behaviour[host]
         if isinstance(value, BaseException):
@@ -124,7 +123,7 @@ async def test_a_call_cut_off_by_the_per_call_timeout_is_not_recorded(svc, monke
     async def never_returns(*_args, **_kwargs):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(xm.asyncio, "to_thread", never_returns)
+    svc._query_simbad_host = never_returns
     monkeypatch.setattr(xm, "SIMBAD_CALL_TIMEOUT_SECONDS", 0.02)
     await _run(svc, _objs(1))
     assert svc.recent_no_match_oids() == set()
@@ -135,7 +134,7 @@ async def test_a_call_cut_off_by_the_per_call_timeout_is_not_recorded(svc, monke
 async def test_an_empty_answer_does_not_leak_onto_the_next_object(svc):
     answers = {0.0: None, 1.0: UNREADABLE}
 
-    def by_object(host, ra, dec, radius):
+    async def by_object(host, ra, dec, radius):
         value = answers[ra]
         if isinstance(value, BaseException):
             raise value
@@ -146,37 +145,26 @@ async def test_an_empty_answer_does_not_leak_onto_the_next_object(svc):
     assert svc.recent_no_match_oids() == {"SN0"}
 
 
-@pytest.mark.parametrize(
-    "result",
-    [None, Table(names=("main_id", "ra", "dec", "otype"), dtype=("U10", "f8", "f8", "U8"))],
-    ids=["none", "zero-rows"],
-)
-def test_only_no_result_or_zero_rows_is_an_empty_answer(result):
-    client = MagicMock()
-    client.query_region.return_value = result
-    with patch.object(xm, "_simbad_client", return_value=client):
-        assert EnrichmentService()._query_simbad_host(CDS, 10.0, 20.0) is None
-
-
 @pytest.mark.asyncio
-async def test_a_row_outside_the_radius_is_a_match_and_is_not_recorded(svc):
+async def test_a_row_outside_the_radius_is_a_match_and_is_not_recorded(svc, monkeypatch):
     """The cone is applied by SIMBAD; the client does not re-check the radius."""
     del svc._query_simbad_host
-    client = MagicMock()
-    client.query_region.return_value = Table(
-        rows=[("FAR", 1.0, 2.0 + 30.0 / 3600, "Star")], names=("main_id", "ra", "dec", "otype")
-    )
+    answer = {
+        "metadata": [{"name": n} for n in ("main_id", "ra", "dec", "otype")],
+        "data": [["FAR", 1.0, 2.0 + 30.0 / 3600, "Star"]],
+    }
+    response = httpx.Response(200, json=answer, request=httpx.Request("GET", "https://x/"))
+    monkeypatch.setattr(httpx.AsyncClient, "get", AsyncMock(return_value=response))
     obj = Object(oid="SN0", ra=1.0, dec=2.0, classification="SNIa")
     session = AsyncMock()
-    with patch.object(xm, "_simbad_client", return_value=client):
-        assert await svc.enrich_batch(session, [obj]) == 1
+    assert await svc.enrich_batch(session, [obj]) == 1
     session.execute.assert_awaited_once()
     assert svc.recent_no_match_oids() == set()
 
 
 @pytest.mark.asyncio
 async def test_the_object_lookup_path_records_nothing(svc):
-    assert svc._query_simbad(1.0, 2.0) is None
+    assert await svc._query_simbad(1.0, 2.0) == (None, CDS)
     assert svc.recent_no_match_oids() == set()
 
 
@@ -407,7 +395,7 @@ async def test_the_warning_counts_only_recently_failed_objects(svc, caplog):
     for i in range(7):
         svc._record_no_match(f"old_empty{i}")
         svc._record_unreadable(f"old_unreadable{i}")
-    svc.fake.set_all(xm.SimbadUnavailable(str(requests.ReadTimeout("slow"))))
+    svc.fake.set_all(xm.SimbadUnavailable(str(httpx.ReadTimeout("slow"))))
     with caplog.at_level(logging.WARNING):
         await _run(svc, _objs(10))
     warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
@@ -428,7 +416,7 @@ async def test_never_matching_objects_are_walked_through_and_revisited_after_24_
     service._simbad_hosts = lambda: [CDS, HARVARD]
     asked = []
 
-    def never_matches(host, ra, dec, radius):
+    async def never_matches(host, ra, dec, radius):
         asked.append(int(ra))
         return None
 
@@ -469,7 +457,7 @@ async def test_scattered_unreadable_objects_do_not_stall_the_step(cycle, clock, 
     unreadable = {0, 10, 20}
     asked = []
 
-    def query(host, ra, dec, radius):
+    async def query(host, ra, dec, radius):
         # One entry per object: a retry on the mirror is the same visit.
         if int(ra) not in asked:
             asked.append(int(ra))

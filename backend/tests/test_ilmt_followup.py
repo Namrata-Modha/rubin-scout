@@ -16,6 +16,7 @@ from app.api.alerts import _mjd_to_datetime
 from app.database import get_db
 from app.enrichment.crossmatch import EnrichmentService, SimbadUnavailable
 from app.main import app
+from app.models.models import Object
 
 # ---------------------------------------------------------------------------
 # _mjd_to_datetime
@@ -50,16 +51,18 @@ def _gw(superevent_id, **properties):
     )
 
 
-def _row(oid, broker_source, classification="SNIa", first=-10, last=10):
+def _row(oid, broker_source, classification="SNIa", first=-10, last=10, **extra):
     """A stored object; first and last are days from the queried MJD."""
-    return SimpleNamespace(
+    row = SimpleNamespace(
         oid=oid, ra=RA, dec=DEC, classification=classification,
         classification_probability=0.9, n_detections=3, distance_arcsec=1.0,
         first_detection=_mjd_to_datetime(MJD + first),
         last_detection=_mjd_to_datetime(MJD + last),
         broker_source=broker_source,
-        alert_url=None,
+        alert_url=None, sub_classification=None, classifier_name=None,
     )
+    row.__dict__.update(extra)
+    return row
 
 
 @pytest.fixture
@@ -70,7 +73,8 @@ def followup(monkeypatch):
     database session of the last call, call.observer what visibility was asked."""
 
     async def call(gw_events=(), simbad=None, objects=(), status=200, **params):
-        def host(self, *_args):
+        async def host(self, _host, _ra, _dec, radius):
+            call.simbad_radius = radius
             if isinstance(simbad, Exception):
                 raise simbad
             return simbad
@@ -112,7 +116,8 @@ async def test_no_verdict_is_returned(followup):
     body = await followup()
 
     assert set(body) == {
-        "query", "database_matches", "simbad", "simbad_status", "simbad_message",
+        "query", "database_matches", "database_matches_truncated", "simbad", "simbad_status",
+        "simbad_message", "simbad_host", "simbad_radius_arcsec",
         "gw_coincidence", "gw_not_compared", "visibility",
     }  # in particular no recommendation and no recommendation_reason
 
@@ -121,13 +126,49 @@ async def test_no_verdict_is_returned(followup):
 
 
 @pytest.mark.asyncio
-async def test_chime_frb_rows_are_not_listed(followup):
+async def test_chime_frb_rows_are_excluded_before_the_limit(followup):
+    """In the SQL, so that bursts cannot use up the 50 places."""
+    await followup()
+
+    sql = str(followup.session.execute.await_args_list[0].args[0])
+    assert "LOWER(COALESCE(broker_source, '')) <> 'chimefrb'" in sql
+    assert sql.index("chimefrb") < sql.index("LIMIT")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored, truncated", [(50, False), (51, True)])
+async def test_more_than_50_matches_are_cut_and_said_to_be(followup, stored, truncated):
+    body = await followup(objects=[_row(f"ZTF{i}", "alerce") for i in range(stored)])
+
+    assert followup.session.execute.await_args_list[0].args[1]["row_limit"] == 51
+    assert [m["oid"] for m in body["database_matches"]] == [f"ZTF{i}" for i in range(50)]
+    assert body["database_matches_truncated"] is truncated
+
+
+@pytest.mark.asyncio
+async def test_tns_rows_say_whether_tns_gives_a_type(followup):
     body = await followup(objects=[
-        _row("FRB20190701D", "chimefrb", classification="FRB"),
-        _row("ZTF26aavkpsy", "alerce"),
+        _row("typed", "tns", sub_classification="SN Ia", classifier_name="spectroscopic"),
+        _row("untyped", "tns", classification=None),
+        # A TNS type that is not in our own class list
+        _row("other-type", "tns", classification=None, sub_classification="Galaxy"),
+        # scripts/ingest_tns_cron.py puts ALeRCE's class in the same column
+        _row("alerce-guess", "tns", classification=None, sub_classification="QSO",
+             classifier_name="lc_classifier"),
+        _row("not-tns", "alerce"),
     ])
 
-    assert [m["oid"] for m in body["database_matches"]] == ["ZTF26aavkpsy"]
+    assert {m["oid"]: m["tns_classified"] for m in body["database_matches"]} == {
+        "typed": True, "untyped": False, "other-type": True, "alerce-guess": False,
+        "not-tns": None,
+    }
+
+
+def test_the_object_page_gets_the_same_tns_status():
+    assert Object(oid="A", broker_source="tns").to_dict()["tns_classified"] is False
+    assert Object(
+        oid="B", broker_source="tns", classification="SNIa"
+    ).to_dict()["tns_classified"] is True
 
 
 @pytest.mark.asyncio
@@ -197,6 +238,14 @@ async def test_retired_gw_events_are_excluded(followup):
 
     gw_query = followup.session.execute.await_args_list[1].args[0]
     assert "gw_events.retired_at IS NULL" in str(gw_query.whereclause)
+
+
+@pytest.mark.asyncio
+async def test_gw_events_are_newest_first(followup):
+    await followup()
+
+    gw_query = followup.session.execute.await_args_list[1].args[0]
+    assert str(gw_query).endswith("ORDER BY gw_events.event_time DESC")
 
 
 @pytest.mark.asyncio
@@ -277,3 +326,16 @@ async def test_simbad_match_with_unknown_separation(followup):
 
     assert body["simbad"]["distance_arcsec"] is None
     assert body["simbad_status"] == "match"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked, searched", [(2.0, 10.0), (30.0, 30.0)])
+@pytest.mark.parametrize("match", [None, {"name": "M31", "otype": None, "distance_arcsec": 1.0}])
+async def test_the_simbad_radius_and_host_are_reported(followup, asked, searched, match):
+    body = await followup(simbad=match, radius_arcsec=asked)
+
+    assert followup.simbad_radius == searched
+    assert body["simbad_radius_arcsec"] == searched
+    assert body["simbad_host"] == "simbad.cds.unistra.fr"
+    if match:
+        assert body["simbad"]["type"] is None

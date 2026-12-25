@@ -27,6 +27,10 @@ function formatDateUTC(iso) {
   return iso ? new Date(iso).toUTCString().slice(5, 16) : "not stored";
 }
 
+const ILMT_KEY = "devasthal";
+const ILMT_NOTE =
+  "The ILMT cannot point: it only sees a strip about 22 arcminutes wide that passes overhead, near declination +29.4°. \u201cAbove 30°\u201d does not mean the ILMT can observe the target.";
+
 // Sentinel value for the "custom coordinates" observatory option
 const CUSTOM_KEY = "custom";
 
@@ -66,10 +70,17 @@ function AlerceSearchLink() {
   );
 }
 
+function tnsStatus(obj) {
+  // An API older than this page does not send tns_classified
+  if (!(obj.tns_classified ?? obj.classification)) return "not yet classified";
+  // A TNS type outside our own class list is not in the badge, so name it here
+  return obj.classification ? "classified" : `classified (${obj.sub_classification})`;
+}
+
 // The stored spelling varies by writer ("alerce", "ALeRCE")
 const SOURCE_LABELS = { alerce: "ALeRCE", tns: "TNS" };
 
-function DatabaseCard({ matches, radiusArcsec }) {
+function DatabaseCard({ matches, truncated, radiusArcsec }) {
   if (matches.length === 0) {
     return (
       <div className="space-y-2">
@@ -89,6 +100,12 @@ function DatabaseCard({ matches, radiusArcsec }) {
 
   return (
     <div className="space-y-3">
+      {truncated && (
+        <p className="text-xs text-orange-300/80">
+          More than {matches.length} objects are stored within {radiusArcsec}&Prime;.
+          Only the nearest {matches.length} are shown.
+        </p>
+      )}
       {matches.map((obj) => {
         const sourceKey = (obj.broker_source || "").toLowerCase();
         const isTns = sourceKey === "tns";
@@ -100,8 +117,10 @@ function DatabaseCard({ matches, radiusArcsec }) {
             <div className="flex flex-wrap items-center gap-1.5">
               <ClassBadge
                 classification={obj.classification}
-                probability={obj.classification_probability}
+                probability={isTns ? null : obj.classification_probability}
               />
+              {/* TNS has no classifier score, only a type or none */}
+              {isTns && <Tag color="gray" label={tnsStatus(obj)} />}
               <Tag
                 color="gray"
                 label={`Source: ${SOURCE_LABELS[sourceKey] ?? (obj.broker_source || "not recorded")}`}
@@ -164,7 +183,7 @@ function DatabaseCard({ matches, radiusArcsec }) {
   );
 }
 
-function SimbadCard({ simbad, status, message }) {
+function SimbadCard({ simbad, status, message, host, radiusArcsec }) {
   if (!simbad || !simbad.name) {
     // Only an explicit "no_match" means SIMBAD was asked and had nothing.
     if (status !== "no_match") {
@@ -176,7 +195,7 @@ function SimbadCard({ simbad, status, message }) {
     }
     return (
       <p className="text-sm text-white/40">
-        No known catalog object within search radius.
+        No known catalog object within {radiusArcsec}&Prime;.
       </p>
     );
   }
@@ -190,7 +209,7 @@ function SimbadCard({ simbad, status, message }) {
         </div>
         <div>
           <p className="text-[10px] text-white/25 uppercase tracking-wider mb-0.5">Object type</p>
-          <p className="text-sm text-white/70">{simbad.type || "—"}</p>
+          <p className="text-sm text-white/70">{simbad.type || "Not given by SIMBAD"}</p>
         </div>
         <div>
           <p className="text-[10px] text-white/25 uppercase tracking-wider mb-0.5">Separation</p>
@@ -202,22 +221,26 @@ function SimbadCard({ simbad, status, message }) {
         </div>
       </div>
 
-      <a
-        href={`https://simbad.u-strasbg.fr/simbad/sim-id?Ident=${encodeURIComponent(
-          simbad.name
-        )}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 text-[11px] text-cosmos-400/60 hover:text-cosmos-400 transition-colors"
-      >
-        View in SIMBAD <ExternalLink className="w-2.5 h-2.5" />
-      </a>
+      <p className="text-[11px] text-white/40">
+        Nearest object within {radiusArcsec}&Prime;.
+      </p>
+
+      {host && (
+        <a
+          href={`https://${host}/simbad/sim-id?Ident=${encodeURIComponent(simbad.name)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-[11px] text-cosmos-400/60 hover:text-cosmos-400 transition-colors"
+        >
+          View in SIMBAD <ExternalLink className="w-2.5 h-2.5" />
+        </a>
+      )}
     </div>
   );
 }
 
 function GWEventRow({ ev, matched }) {
-  // Pick the dominant classification type by probability
+  // Set from the component masses when the event is ingested, not by a classifier
   const cls =
     ev.classification && typeof ev.classification === "object"
       ? Object.entries(ev.classification).sort((a, b) => b[1] - a[1])[0]
@@ -227,11 +250,7 @@ function GWEventRow({ ev, matched }) {
     <div className="pb-3 border-b border-white/[0.05] last:border-0 last:pb-0 space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-mono text-white/80">{ev.superevent_id}</span>
-        {matched ? (
-          <Tag color="purple" label="position matched" />
-        ) : (
-          <Tag color="gray" label="not compared" />
-        )}
+        {matched && <Tag color="purple" label="position matched" />}
       </div>
 
       <p className="text-[11px] text-white/35">
@@ -240,14 +259,13 @@ function GWEventRow({ ev, matched }) {
 
       {cls ? (
         <p className="text-[11px] text-white/30">
-          Dominant type: <span className="text-white/50">{cls[0]}</span>{" "}
-          ({(cls[1] * 100).toFixed(0)}%)
+          Type inferred from the measured masses:{" "}
+          <span className="text-white/50">{cls[0]}</span>
         </p>
       ) : (
         ev.classification &&
         typeof ev.classification === "object" && (
-          // Empty classification: no mass measurement, so no type and
-          // no percentage.
+          // Empty classification: no mass measurement, so no type.
           <p className="text-[11px] text-white/30">Type not measured</p>
         )
       )}
@@ -258,8 +276,6 @@ function GWEventRow({ ev, matched }) {
           {ev.credible_radius_deg}°
         </p>
       )}
-
-      {ev.note && <p className="text-[11px] text-white/40">{ev.note}</p>}
     </div>
   );
 }
@@ -286,8 +302,9 @@ function GWCard({ coincidences, notCompared }) {
       {unchecked.length > 0 && (
         <div className="space-y-3">
           <p className="text-[11px] text-white/40 leading-relaxed">
-            Same time window only. These events have no sky map in Rubin Scout,
-            so nothing is known here about whether they match this position.
+            Not compared: these events happened in the previous 30 days, but
+            they have no sky map in Rubin Scout, so nothing is known here about
+            whether they match this position.
           </p>
           {unchecked.map((ev) => (
             <GWEventRow key={ev.superevent_id} ev={ev} matched={false} />
@@ -298,7 +315,7 @@ function GWCard({ coincidences, notCompared }) {
   );
 }
 
-function VisibilityResultCard({ vis }) {
+function VisibilityResultCard({ vis, isIlmtSite }) {
   if (!vis) {
     return <p className="text-sm text-white/40">Visibility data unavailable.</p>;
   }
@@ -328,6 +345,8 @@ function VisibilityResultCard({ vis }) {
             ? "Not above 30° in darkness for 1 hr"
             : "No astronomical darkness this night"}
       </div>
+
+      {isIlmtSite && <p className="text-xs text-orange-300/80">{ILMT_NOTE}</p>}
 
       {/* Key metrics grid */}
       <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
@@ -580,6 +599,9 @@ export default function FollowUpPlanner() {
             ))}
             <option value={CUSTOM_KEY}>Custom coordinates…</option>
           </select>
+          {form.observatory_key === ILMT_KEY && (
+            <p className="text-[11px] text-white/40 mt-2 leading-relaxed">{ILMT_NOTE}</p>
+          )}
         </div>
 
         {/* Custom coords — shown only when "custom" selected */}
@@ -679,12 +701,16 @@ export default function FollowUpPlanner() {
                 <span>🔭</span>
                 In Rubin Scout&apos;s database
                 <span className="ml-auto text-white/20 normal-case font-normal">
-                  {result.database_matches.length} match
-                  {result.database_matches.length !== 1 ? "es" : ""}
+                  {result.database_matches_truncated
+                    ? `nearest ${result.database_matches.length}`
+                    : `${result.database_matches.length} match${
+                        result.database_matches.length !== 1 ? "es" : ""
+                      }`}
                 </span>
               </h3>
               <DatabaseCard
                 matches={result.database_matches}
+                truncated={result.database_matches_truncated}
                 radiusArcsec={result.query.radius_arcsec}
               />
             </div>
@@ -699,6 +725,8 @@ export default function FollowUpPlanner() {
                 simbad={result.simbad}
                 status={result.simbad_status}
                 message={result.simbad_message}
+                host={result.simbad_host}
+                radiusArcsec={result.simbad_radius_arcsec}
               />
             </div>
 
@@ -724,7 +752,10 @@ export default function FollowUpPlanner() {
                 Observatory Visibility
               </h3>
               <p className="text-[11px] text-white/28 mb-4">{result.visibility.observatory_name}</p>
-              <VisibilityResultCard vis={result.visibility} />
+              <VisibilityResultCard
+                vis={result.visibility}
+                isIlmtSite={resultParams.observatoryKey === ILMT_KEY}
+              />
             </div>
           </div>
 

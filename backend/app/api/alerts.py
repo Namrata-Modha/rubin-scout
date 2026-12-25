@@ -33,8 +33,18 @@ iers.conf.auto_download = False
 iers.conf.auto_max_age = None
 
 from app.database import get_db  # noqa: E402
-from app.enrichment.crossmatch import EnrichmentService, SimbadUnavailable  # noqa: E402
-from app.models.models import ClassificationProbability, Detection, GWEvent, Object  # noqa: E402
+from app.enrichment.crossmatch import (  # noqa: E402
+    EnrichmentService,
+    SimbadAnswer,
+    SimbadUnavailable,
+)
+from app.models.models import (  # noqa: E402
+    ClassificationProbability,
+    Detection,
+    GWEvent,
+    Object,
+    tns_classified,
+)
 from app.security import limiter  # noqa: E402
 from app.utils.constellations import add_constellation  # noqa: E402
 from app.utils.observatories import OBSERVATORY_PRESETS  # noqa: E402
@@ -147,7 +157,8 @@ def _compute_visibility(ra: float, dec: float, lat: float, lon: float, elevation
     Compute one night's visibility for a sky target from an observer location.
     Runs synchronously; call via asyncio.to_thread to avoid blocking.
 
-    With date_str, that is the night starting on that local (solar) date.
+    With date_str, that is the night starting on that local (solar) date; a date
+    that cannot be read raises ValueError.
     Without it, the night in progress, otherwise the next one. A night counts
     as in progress until its darkness ends, or until sunrise at a site where the
     Sun does not reach 18 degrees below the horizon.
@@ -161,12 +172,7 @@ def _compute_visibility(ra: float, dec: float, lat: float, lon: float, elevation
         lon=lon * u.deg, lat=lat * u.deg, height=elevation * u.m
     )
 
-    local_date = None
-    if date_str:
-        try:
-            local_date = datetime.fromisoformat(date_str).date()
-        except ValueError:
-            pass  # unreadable date: use the current night
+    local_date = datetime.fromisoformat(date_str).date() if date_str else None
 
     if local_date is not None:
         times, frames, sun_alts = _night_samples(local_date, lon, location)
@@ -242,6 +248,12 @@ async def get_visibility(
         oid = validate_oid(oid)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid object ID format")
+
+    if date is not None:
+        try:
+            datetime.fromisoformat(date)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="date must be an ISO date, e.g. 2026-12-22")
 
     result = await db.execute(select(Object).where(Object.oid == oid))
     obj = result.scalar_one_or_none()
@@ -423,6 +435,9 @@ async def list_classifications(request: Request, db: AsyncSession = Depends(get_
 # ---------------------------------------------------------------------------
 
 SIMBAD_UNAVAILABLE_MESSAGE = "SIMBAD unavailable, not checked"
+# SIMBAD is searched at least this far out, however small the search radius.
+SIMBAD_MIN_RADIUS_ARCSEC = 10.0
+DATABASE_MATCH_LIMIT = 50
 GW_NOT_COMPARED_NOTE = "happened in the previous 30 days; sky position not compared"
 
 
@@ -513,19 +528,24 @@ async def ilmt_followup(
     database_matches: objects stored in Rubin Scout's database within the search
     radius, from TNS and ALeRCE. It is a limited selection: ZTF is not queried,
     and the live Fink alerts are not searched. CHIME/FRB bursts are left out
-    because their positions are only known to arcminutes. broker_source says
-    where each row came from; alerce_url is null for rows not from ALeRCE.
+    because their positions are only known to arcminutes. Only the nearest 50 are
+    listed; database_matches_truncated is true when there are more. broker_source
+    says where each row came from; alerce_url is null for rows not from ALeRCE.
+    tns_classified says whether TNS gives a type (null for other sources). For TNS
+    rows classification_probability is a placeholder, not a score.
     pre_existing and new_activity only compare the stored first and last
     detection dates with mjd. False does not mean the source was quiet.
 
     simbad_status is "match", "no_match" or "unavailable". When no SIMBAD host
     answers, simbad is null, simbad_status is "unavailable" and simbad_message
-    says it was not checked.
+    says it was not checked. simbad_radius_arcsec is the radius searched, which is
+    at least 10 even when radius_arcsec is smaller. simbad_host is the host that answered, and type is
+    null when SIMBAD gives none.
 
     gw_coincidence lists only events whose sky region was compared with this
     position and contains it. gw_not_compared lists events in the same time
     window that have no sky position to compare. Events GWOSC no longer serves
-    (retired_at set) are in neither. No ingested GW event carries a sky position
+    (retired_at set) are in neither. Both lists are newest first. No ingested GW event carries a sky position
     yet.
 
     visibility covers the night in progress at the observatory, otherwise the
@@ -565,6 +585,7 @@ async def ilmt_followup(
     match_result = await db.execute(
         text("""
             SELECT oid, ra, dec, classification, classification_probability,
+                   sub_classification, classifier_name,
                    first_detection, last_detection, n_detections, broker_source,
                    ST_Distance(
                        position,
@@ -576,18 +597,21 @@ async def ilmt_followup(
                 ST_SetSRID(ST_MakePoint(:ra, :dec), 4326)::geography,
                 :radius_meters
             )
+            AND LOWER(COALESCE(broker_source, '')) <> 'chimefrb'
             ORDER BY distance_arcsec
-            LIMIT 50
+            LIMIT :row_limit
         """),
-        {"ra": ra, "dec": dec, "radius_meters": radius_meters},
+        {
+            "ra": ra, "dec": dec, "radius_meters": radius_meters,
+            "row_limit": DATABASE_MATCH_LIMIT + 1,  # one extra shows there are more
+        },
     )
 
     database_matches = []
-    for row in match_result.fetchall():
+    rows = match_result.fetchall()
+    for row in rows[:DATABASE_MATCH_LIMIT]:
         # The stored spelling varies by writer ("alerce", "ALeRCE").
         source = (row.broker_source or "").lower()
-        if source == "chimefrb":
-            continue
         first_det_mjd = _datetime_to_mjd(row.first_detection) if row.first_detection else None
         last_det_mjd = _datetime_to_mjd(row.last_detection) if row.last_detection else None
         pre_existing = (first_det_mjd is not None) and (first_det_mjd < mjd)
@@ -600,6 +624,11 @@ async def ilmt_followup(
             "distance_arcsec": round(row.distance_arcsec, 2),
             "classification": row.classification,
             "classification_probability": row.classification_probability,
+            "sub_classification": row.sub_classification,
+            "tns_classified": tns_classified(
+                row.broker_source, row.classification,
+                row.sub_classification, row.classifier_name,
+            ),
             "first_detection": row.first_detection.isoformat() if row.first_detection else None,
             "last_detection": row.last_detection.isoformat() if row.last_detection else None,
             "n_detections": row.n_detections,
@@ -612,16 +641,13 @@ async def ilmt_followup(
     # ------------------------------------------------------------------
     # 2 & 4. SIMBAD cross-match + visibility — run concurrently
     # ------------------------------------------------------------------
-    enrichment = EnrichmentService()
+    simbad_radius = max(radius_arcsec, SIMBAD_MIN_RADIUS_ARCSEC)
 
-    async def query_simbad() -> tuple[Optional[dict], bool]:
-        """(match or None, whether SIMBAD answered)."""
+    async def query_simbad() -> Optional[SimbadAnswer]:
         try:
-            return await asyncio.to_thread(
-                enrichment._query_simbad, ra, dec, max(radius_arcsec, 10.0)
-            ), True
+            return await EnrichmentService()._query_simbad(ra, dec, simbad_radius)
         except SimbadUnavailable:
-            return None, False  # each host's failure is already logged
+            return None  # each host's failure is already logged
 
     visibility_task = asyncio.to_thread(
         _compute_visibility,
@@ -630,22 +656,22 @@ async def ilmt_followup(
         None,  # the night in progress, otherwise the next
     )
 
-    (simbad_raw, simbad_checked), vis_full = await asyncio.gather(
+    simbad_answer, vis_full = await asyncio.gather(
         query_simbad(), visibility_task
     )
 
-    # Reformat SIMBAD result
     simbad = None
-    if simbad_raw:
-        simbad = {
-            "name": simbad_raw.get("name"),
-            "type": simbad_raw.get("otype"),
-            "distance_arcsec": simbad_raw.get("distance_arcsec"),
-        }
-    if not simbad_checked:
+    if simbad_answer is None:
         simbad_status = "unavailable"
+    elif simbad_answer.match is None:
+        simbad_status = "no_match"
     else:
-        simbad_status = "match" if simbad else "no_match"
+        simbad_status = "match"
+        simbad = {
+            "name": simbad_answer.match["name"],
+            "type": simbad_answer.match["otype"],
+            "distance_arcsec": simbad_answer.match["distance_arcsec"],
+        }
 
     # Strip the verbose hourly array from visibility — callers only need the summary
     visibility = {
@@ -667,7 +693,7 @@ async def ilmt_followup(
             GWEvent.event_time >= gw_window_start,
             GWEvent.event_time <= query_dt,
             GWEvent.retired_at.is_(None),  # GWOSC no longer serves these
-        )
+        ).order_by(GWEvent.event_time.desc())
     )
     gw_coincidence, gw_not_compared = _match_gw_events(ra, dec, gw_result.scalars().all())
 
@@ -679,9 +705,12 @@ async def ilmt_followup(
             "radius_arcsec": radius_arcsec,
         },
         "database_matches": add_constellation(database_matches),
+        "database_matches_truncated": len(rows) > DATABASE_MATCH_LIMIT,
         "simbad": simbad,
         "simbad_status": simbad_status,
-        "simbad_message": None if simbad_checked else SIMBAD_UNAVAILABLE_MESSAGE,
+        "simbad_message": None if simbad_answer else SIMBAD_UNAVAILABLE_MESSAGE,
+        "simbad_host": simbad_answer.host if simbad_answer else None,
+        "simbad_radius_arcsec": simbad_radius,
         "gw_coincidence": gw_coincidence,
         "gw_not_compared": gw_not_compared,
         "visibility": visibility,

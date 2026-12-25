@@ -19,7 +19,7 @@ vi.mock('../lib/api', async (importActual) => ({
 
 const NOTE = 'happened in the previous 30 days; sky position not compared';
 const UNAVAILABLE = 'SIMBAD unavailable, not checked';
-const NO_MATCH = 'No known catalog object within search radius.';
+const NO_MATCH = 'No known catalog object within 10″.';
 const NO_GW_MATCH = /No GW event in the 30 days before this observation has a known sky/;
 
 const gwEvent = {
@@ -31,9 +31,12 @@ const gwEvent = {
 const response = {
   query: { ra: 88.8, dec: 7.4, mjd: 60000, radius_arcsec: 5 },
   database_matches: [],
+  database_matches_truncated: false,
   simbad: null,
   simbad_status: 'no_match',
   simbad_message: null,
+  simbad_host: 'simbad.harvard.edu',
+  simbad_radius_arcsec: 10,
   gw_coincidence: [],
   gw_not_compared: [],
   visibility: {
@@ -68,11 +71,17 @@ beforeEach(() => {
 });
 
 describe('Follow-up planner: GW events', () => {
-  it('lists an event with no sky position as not compared', async () => {
-    await runQuery({ gw_not_compared: [{ ...gwEvent, note: NOTE }] });
-    expect(screen.getByText('GW230101')).toBeInTheDocument();
-    expect(screen.getByText(NOTE)).toBeInTheDocument();
-    expect(screen.getByText('not compared')).toBeInTheDocument();
+  it('says once, above the list, that events were not compared', async () => {
+    await runQuery({
+      gw_not_compared: [
+        { ...gwEvent, superevent_id: 'GW230102', note: NOTE },
+        { ...gwEvent, note: NOTE },
+      ],
+    });
+    const heading = screen.getByText(/not compared/i);
+    const rows = screen.getAllByText(/^GW2301/);
+    expect(rows.map((r) => r.textContent)).toEqual(['GW230102', 'GW230101']);
+    expect(heading.compareDocumentPosition(rows[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByText(NO_GW_MATCH)).toBeInTheDocument();
     expect(screen.queryByText('position matched')).not.toBeInTheDocument();
   });
@@ -86,7 +95,16 @@ describe('Follow-up planner: GW events', () => {
     expect(screen.getByText('position matched')).toBeInTheDocument();
     expect(screen.getByText(/2° from centroid/)).toBeInTheDocument();
     expect(screen.queryByText(NO_GW_MATCH)).not.toBeInTheDocument();
-    expect(screen.queryByText('not compared')).not.toBeInTheDocument();
+    expect(screen.queryByText(/not compared/i)).not.toBeInTheDocument();
+  });
+
+  it('says the type is inferred from the masses, without a percentage', async () => {
+    await runQuery({
+      gw_not_compared: [gwEvent, { ...gwEvent, superevent_id: 'GW230102', classification: {} }],
+    });
+    expect(screen.getByText(/Type inferred from the measured masses/)).toHaveTextContent(/BBH$/);
+    expect(screen.getByText('Type not measured')).toBeInTheDocument();
+    expect(screen.queryByText(/100%|Dominant type/)).not.toBeInTheDocument();
   });
 });
 
@@ -107,6 +125,25 @@ describe('Follow-up planner: SIMBAD', () => {
     await runQuery({ simbad_status: undefined, simbad_message: undefined });
     expect(screen.getByText(UNAVAILABLE)).toBeInTheDocument();
     expect(screen.queryByText(NO_MATCH)).not.toBeInTheDocument();
+  });
+});
+
+describe('Follow-up planner: SIMBAD match', () => {
+  const simbad = { name: '* alf Ori', type: 's*r', distance_arcsec: 0.14 };
+
+  it('links to the host that answered and shows the radius searched', async () => {
+    await runQuery({ simbad_status: 'match', simbad });
+    expect(screen.getByRole('link', { name: /View in SIMBAD/ })).toHaveAttribute(
+      'href',
+      'https://simbad.harvard.edu/simbad/sim-id?Ident=*%20alf%20Ori'
+    );
+    expect(screen.getByText('Nearest object within 10″.')).toBeInTheDocument();
+    expect(screen.getByText('s*r')).toBeInTheDocument();
+  });
+
+  it('says so when SIMBAD gives no type', async () => {
+    await runQuery({ simbad_status: 'match', simbad: { ...simbad, type: null } });
+    expect(screen.getByText('Not given by SIMBAD')).toBeInTheDocument();
   });
 });
 
@@ -168,6 +205,39 @@ describe("Follow-up planner: In Rubin Scout's database", () => {
     expect(screen.getByText(/Discovered: 01 Feb 2023 \(the only date stored\)/)).toBeInTheDocument();
   });
 
+  it.each([
+    [{ tns_classified: true }, 'classified'],
+    [{ tns_classified: false, classification: null }, 'not yet classified'],
+    [
+      { tns_classified: true, classification: null, sub_classification: 'Galaxy' },
+      'classified (Galaxy)',
+    ],
+  ])('shows a TNS status instead of a percentage: %o', async (fields, label) => {
+    await runQuery({
+      database_matches: [{ ...row, broker_source: 'tns', classification_probability: 1, ...fields }],
+    });
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the classifier score of an ALeRCE row', async () => {
+    await runQuery({ database_matches: [row] });
+    expect(screen.getByText('90%')).toBeInTheDocument();
+  });
+
+  it('says when only the nearest 50 are shown', async () => {
+    const matches = Array.from({ length: 50 }, (_, i) => ({ ...row, oid: `ZTF${i}` }));
+    await runQuery({ database_matches: matches, database_matches_truncated: true });
+    expect(screen.getByText(/More than 50 objects.*Only the nearest 50 are shown/)).toBeInTheDocument();
+    expect(screen.queryByText('50 matches')).not.toBeInTheDocument();
+  });
+
+  it('does not say so when everything is shown', async () => {
+    await runQuery({ database_matches: [row] });
+    expect(screen.queryByText(/Only the nearest/)).not.toBeInTheDocument();
+    expect(screen.getByText('1 match')).toBeInTheDocument();
+  });
+
   it('says that a missing tag does not mean the source was quiet', async () => {
     await runQuery({ database_matches: [{ ...row, pre_existing: false, new_activity: false }] });
     expect(screen.queryByText(FIRST_TAG)).not.toBeInTheDocument();
@@ -177,6 +247,19 @@ describe("Follow-up planner: In Rubin Scout's database", () => {
 });
 
 describe('Follow-up planner: visibility', () => {
+  it('says at the selector and in the result that the ILMT cannot point', async () => {
+    const note = /ILMT cannot point.*does not mean the ILMT can observe the target/;
+    await runQuery({});
+    expect(screen.getAllByText(note)).toHaveLength(2);
+
+    // the shown result is still the one for Devasthal
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'paranal');
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: /Run Follow-Up Query/ }));
+    await screen.findByText('SIMBAD Cross-match');
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
   it('shows the dates of the dark window', async () => {
     await runQuery({});
     expect(screen.getByText(/22 Dec 13:15 UTC – 23 Dec 00:05 UTC/)).toBeInTheDocument();

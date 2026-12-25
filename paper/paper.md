@@ -43,7 +43,7 @@ The key distinctions from existing platforms are:
 
 **Multi-messenger consolidation in one interface:** Neither ALeRCE, Fink, nor Lasair natively combines optical transient alerts with gravitational wave events from the GWTC catalog and Fast Radio Bursts from CHIME/FRB in a single unified database. Rubin Scout does not yet match GW events to sky positions, because sky-localization data is not ingested, and it does not match FRBs against GW events. FRBs are also deliberately excluded from tight optical-scale cross-matching given their much larger (~arcminute) localization uncertainty.
 
-**Programmatic follow-up planning API:** The `/api/ilmt/followup` endpoint provides a single call that returns matching objects from Rubin Scout's own database (not a ZTF query), SIMBAD catalog association, GW events from the preceding 30 days, and observatory visibility simultaneously. GW events without sky-localization data, currently all of them, are reported as not compared. The endpoint gives no recommendation. No existing public broker API provides this consolidated response for follow-up planning workflows.
+**Programmatic follow-up planning API:** The `/api/ilmt/followup` endpoint provides a single call that returns matching objects from Rubin Scout's own database (not a ZTF query), SIMBAD catalog association, GW events from the preceding 30 days, and observatory visibility simultaneously. GW events without sky-localization data, currently all of them, are reported as not compared. The endpoint gives no recommendation.
 
 **Self-hostable commodity deployment:** The full stack runs on free-tier cloud services (Vercel, Render, Supabase), making it accessible to research groups without dedicated infrastructure budgets.
 
@@ -83,7 +83,7 @@ The platform's public REST API at `https://rubin-scout-api.onrender.com` is acce
 
 **CHIME/FRB Catalog 1:** Fast Radio Burst detections are ingested from the CHIME/FRB Catalog 1 [@CHIMEFRB2021] via the CDS VizieR astronomical data service in VOTable format, parsed using `astropy.io.votable`. The catalog contains 536 FRB detections (474 one-off events and 62 bursts from 18 repeating sources) including dispersion measures, sky positions, and detection epochs.
 
-**SIMBAD:** Each newly ingested object is cross-matched against SIMBAD [@Wenger2000] within a 5 arcsecond cone radius using `astroquery.simbad` [@Ginsburg2019], providing catalog associations and object type classifications for known sources.
+**SIMBAD:** Each newly ingested object is cross-matched against SIMBAD [@Wenger2000] within a 5 arcsecond cone radius through SIMBAD's Table Access Protocol service, providing catalog associations and, where SIMBAD has one, an object type.
 
 **Legacy Survey:** Optical cutout images are constructed from the Legacy Survey cutout service using each object's sky coordinates, providing visual context for alert detail views.
 
