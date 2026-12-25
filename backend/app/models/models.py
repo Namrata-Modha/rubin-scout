@@ -1,6 +1,7 @@
 """SQLAlchemy ORM models for Rubin Scout."""
 
 from datetime import datetime
+from typing import Optional
 
 from sqlalchemy import (
     BigInteger,
@@ -21,6 +22,23 @@ from sqlalchemy.orm import DeclarativeBase, relationship
 
 class Base(DeclarativeBase):
     pass
+
+
+def tns_classified(
+    broker_source: Optional[str],
+    classification: Optional[str],
+    sub_classification: Optional[str],
+    classifier_name: Optional[str],
+) -> Optional[bool]:
+    """Whether TNS gives a type for this object; None if it is not a TNS object.
+
+    TNS rows have no classifier score: classification_probability holds a
+    placeholder (1.0 with a type, 0.5 without). A TNS type outside our own class
+    list is only in sub_classification, which can also hold an ALeRCE class.
+    """
+    if (broker_source or "").lower() != "tns":
+        return None
+    return bool(classification or (sub_classification and classifier_name != "lc_classifier"))
 
 
 class Object(Base):
@@ -84,6 +102,10 @@ class Object(Base):
             "classification": self.classification,
             "classification_probability": self.classification_probability,
             "sub_classification": self.sub_classification,
+            "tns_classified": tns_classified(
+                self.broker_source, self.classification,
+                self.sub_classification, self.classifier_name,
+            ),
             "cross_match_name": self.cross_match_name,
             # Older rows hold "unknown" where the type was never fetched.
             "cross_match_type": (

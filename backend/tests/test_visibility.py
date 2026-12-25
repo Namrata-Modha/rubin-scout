@@ -4,11 +4,16 @@ and by GET /api/alerts/{oid}/visibility. Real astropy, no network, no database.
 """
 
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 
 from app.api import alerts as alerts_api
 from app.api.alerts import _compute_visibility
+from app.database import get_db
+from app.main import app
+from app.models.models import Object
 
 DEVASTHAL = (29.3617, 79.6862, 2450.0)
 MAUNA_KEA = (19.8208, -155.4681, 4205.0)
@@ -163,3 +168,41 @@ def test_moon_separation_is_measured_from_the_site():
     """
     vis = _compute_visibility(*ORION_NEBULA, *DEVASTHAL, "2026-12-22")
     assert vis["moon_separation"] == pytest.approx(35, abs=1.5)
+
+
+# ---------------------------------------------------------------------------
+# GET /api/alerts/{oid}/visibility: the date parameter
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "date, status",
+    [
+        ("tomorrow", 422), ("22-12-2026", 422), ("2026-02-30", 422), ("", 422),
+        ("2026-12-22", 200), ("2026-12-22T18:00:00", 200), (None, 200),
+    ],
+)
+async def test_an_unreadable_date_is_rejected(monkeypatch, date, status):
+    asked = []
+    monkeypatch.setattr(alerts_api, "_compute_visibility", lambda *a: asked.append(a[-1]) or {})
+    session = MagicMock()
+    session.execute = AsyncMock()
+    session.execute.return_value.scalar_one_or_none = lambda: Object(
+        oid="ZTF26aavkpsy", ra=83.8, dec=-5.4
+    )
+
+    async def mock_db():
+        yield session
+
+    app.dependency_overrides[get_db] = mock_db
+    params = {"lat": 29.36, "lon": 79.69} | ({} if date is None else {"date": date})
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get("/api/alerts/ZTF26aavkpsy/visibility", params=params)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == status
+    assert asked == ([date] if status == 200 else [])
+    if status == 422:
+        assert "ISO date" in response.json()["detail"]

@@ -287,6 +287,7 @@ async def test_ilmt_followup_database_matches_have_a_constellation(monkeypatch):
         oid="ZTF26aavkpsy", ra=ORION[0], dec=ORION[1], classification="SNIa",
         classification_probability=0.9, first_detection=None, last_detection=None,
         n_detections=3, broker_source="alerce", distance_arcsec=1.0,
+        sub_classification=None, classifier_name=None,
     )
     stored = MagicMock()
     stored.fetchall.return_value = [row]

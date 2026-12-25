@@ -52,7 +52,7 @@ Think of it as the layer between "a telescope detected something" and "a human u
 
 Rubin Scout displays two types of classifications:
 
-**Spectroscopic (TNS):** When TNS reports a spectroscopic type (e.g., "SN Ia"), this is a human-verified classification from actual spectrum analysis. These have `classification_probability = 1.0` (certain) and `classifier_name = "spectroscopic"`.
+**Spectroscopic (TNS):** When TNS reports a spectroscopic type (e.g., "SN Ia"), this is a human-verified classification from actual spectrum analysis. These have `classifier_name = "spectroscopic"`. TNS gives no classifier score: the stored `classification_probability` is a placeholder, 1.0 with a type and 0.5 without. The object page and the follow-up planner therefore show "classified" or "not yet classified" for TNS objects. The dashboard cards and the minimum-confidence filter still use the placeholder.
 
 **Machine Learning (ALeRCE):** For objects without spectroscopic confirmation, ALeRCE provides probabilistic classifications from its light-curve classifier. The probability ranges from 0 to 1, and the full probability vector across all classes is stored and displayed.
 
@@ -89,7 +89,7 @@ This score is stored for all detections and can be used for quality filtering, t
 
 **Not active yet.** No GW event in Rubin Scout carries a sky position, so no spatial matching between GW events and transients takes place. This section describes the search that will apply once skymaps are ingested. Fast radio bursts are not matched against GW events either, by time or by position.
 
-**Follow-up planner:** the planner lists GW events from the 30 days before an observation. An event with no sky position is shown as "sky position not compared". The planner does not recommend whether to observe. Its list of objects comes only from Rubin Scout's own database, a limited selection of TNS and ALeRCE objects. ZTF is not queried, so an empty list does not mean that nothing was detected there.
+**Follow-up planner:** the planner lists GW events from the 30 days before an observation. An event with no sky position is listed under "Not compared". The type shown for an event is inferred from its measured masses, not given by a classifier. The planner does not recommend whether to observe. Its list of objects comes only from Rubin Scout's own database, a limited selection of TNS and ALeRCE objects. ZTF is not queried, so an empty list does not mean that nothing was detected there.
 
 **How it will work:** For a chosen GW event, the system queries the database for optical transients that fall within the event's credible sky region and a configurable time window.
 
@@ -146,6 +146,8 @@ For each ingested object, Rubin Scout queries SIMBAD within 5 arcseconds. This i
 **Which object is stored:** Rubin Scout asks SIMBAD for the object nearest to the transient inside the 5-arcsecond cone and stores it with its angular separation, computed from the two positions. Matches made before this was fixed stored a placeholder separation of 0.0 arcseconds; those rows have not been backfilled, so a 0.0 on an older match means "unknown", not "exactly coincident". If SIMBAD returns no usable position for a match, the separation is left empty rather than invented.
 
 **Which SIMBAD:** queries go to `simbad.cds.unistra.fr` first and fall back to the mirror `simbad.harvard.edu` (configurable with `SIMBAD_SERVER`). As of 2026-11, the Render deployment cannot reach CDS, so it should use the Harvard mirror. Both serve the same catalog.
+
+**Search radius in the planner:** the follow-up planner searches SIMBAD within at least 10 arcseconds, even if a smaller radius was entered, and shows the radius used.
 
 **When SIMBAD does not answer:** the follow-up planner says "SIMBAD unavailable, not checked". That is different from "no match", which means SIMBAD was asked and has nothing at that position.
 

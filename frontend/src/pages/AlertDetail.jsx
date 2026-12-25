@@ -66,6 +66,8 @@ export default function AlertDetail() {
 
   const obj = data.object;
   const info = getClassInfo(obj.classification);
+  // An API older than this page does not send tns_classified
+  const tnsClassified = obj.tns_classified ?? Boolean(obj.classification);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -174,21 +176,30 @@ export default function AlertDetail() {
               : ""
           }
         />
-        <FactCard
-          label="Confidence"
-          value={
-            obj.classification_probability
-              ? `${(obj.classification_probability * 100).toFixed(0)}%`
-              : "N/A"
-          }
-          detail={
-            obj.classification_probability > 0.8
-              ? "High confidence"
-              : obj.classification_probability > 0.6
-                ? "Moderate confidence"
-                : "Low confidence"
-          }
-        />
+        {obj.broker_source?.toLowerCase() === "tns" ? (
+          // TNS has no classifier score, only a type or none
+          <FactCard
+            label="TNS status"
+            value={tnsClassified ? "Classified" : "Not yet classified"}
+            detail={tnsClassified ? obj.sub_classification : null}
+          />
+        ) : (
+          <FactCard
+            label="Confidence"
+            value={
+              obj.classification_probability
+                ? `${(obj.classification_probability * 100).toFixed(0)}%`
+                : "N/A"
+            }
+            detail={
+              obj.classification_probability > 0.8
+                ? "High confidence"
+                : obj.classification_probability > 0.6
+                  ? "Moderate confidence"
+                  : "Low confidence"
+            }
+          />
+        )}
       </div>
 
       {/* Cross-match info */}
