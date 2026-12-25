@@ -21,7 +21,7 @@ from astropy.time import Time
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.models import GWCandidate, GWEvent, Object
+from app.models.models import GWCandidate, GWEvent, Object, real_score
 
 logger = logging.getLogger(__name__)
 
@@ -966,7 +966,7 @@ class GWCrossMatchService:
                 "ra": row.ra,
                 "dec": row.dec,
                 "classification": row.classification,
-                "probability": row.classification_probability,
+                "probability": real_score(row.broker_source, row.classification_probability),
                 "n_detections": row.n_detections,
                 "distance_deg": round(distance_deg, 3),
                 "distance_arcsec": round(row.distance_arcsec, 1),
@@ -1021,7 +1021,7 @@ class GWCrossMatchService:
                 "ra": obj.ra,
                 "dec": obj.dec,
                 "classification": obj.classification,
-                "probability": obj.classification_probability,
+                "probability": real_score(obj.broker_source, obj.classification_probability),
                 "n_detections": obj.n_detections,
                 "distance_deg": round(dist_arcsec / 3600.0, 3) if dist_arcsec is not None else None,
                 "distance_arcsec": round(dist_arcsec, 1) if dist_arcsec is not None else None,

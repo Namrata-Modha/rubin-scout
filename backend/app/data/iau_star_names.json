@@ -1,0 +1,2717 @@
+{
+ "source": "IAU Catalog of Star Names (IAU-CSN), IAU Division C Working Group on Star Names",
+ "source_url": "https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt",
+ "official_url": "https://www.iau.org/public/themes/naming_stars/",
+ "version": "2022-04-04",
+ "licence": "Creative Commons Attribution (IAU products, as stated in the source file)",
+ "retrieved": "2026-12-24",
+ "coordinates": "J2000 degrees",
+ "stars": [
+  {
+   "name": "Absolutno",
+   "designation": "XO-5",
+   "ra": 116.716506,
+   "dec": 39.094572
+  },
+  {
+   "name": "Acamar",
+   "designation": "HR 897",
+   "ra": 44.565311,
+   "dec": -40.304672
+  },
+  {
+   "name": "Achernar",
+   "designation": "HR 472",
+   "ra": 24.428523,
+   "dec": -57.236753
+  },
+  {
+   "name": "Achird",
+   "designation": "HR 219",
+   "ra": 12.276213,
+   "dec": 57.815187
+  },
+  {
+   "name": "Acrab",
+   "designation": "HR 5984",
+   "ra": 241.3593,
+   "dec": -19.805453
+  },
+  {
+   "name": "Acrux",
+   "designation": "HR 4730",
+   "ra": 186.649563,
+   "dec": -63.099093
+  },
+  {
+   "name": "Acubens",
+   "designation": "HR 3572",
+   "ra": 134.621761,
+   "dec": 11.8577
+  },
+  {
+   "name": "Adhafera",
+   "designation": "HR 4031",
+   "ra": 154.172567,
+   "dec": 23.417312
+  },
+  {
+   "name": "Adhara",
+   "designation": "HR 2618",
+   "ra": 104.656453,
+   "dec": -28.972086
+  },
+  {
+   "name": "Adhil",
+   "designation": "HR 390",
+   "ra": 20.58508,
+   "dec": 45.528778
+  },
+  {
+   "name": "Ain",
+   "designation": "HR 1409",
+   "ra": 67.154163,
+   "dec": 19.180435
+  },
+  {
+   "name": "Ainalrami",
+   "designation": "HR 7116",
+   "ra": 283.542404,
+   "dec": -22.74484
+  },
+  {
+   "name": "Aladfar",
+   "designation": "HR 7298",
+   "ra": 288.439531,
+   "dec": 39.14597
+  },
+  {
+   "name": "Alasia",
+   "designation": "HD 168746",
+   "ra": 275.457428,
+   "dec": -11.922682
+  },
+  {
+   "name": "Albaldah",
+   "designation": "HR 7264",
+   "ra": 287.440971,
+   "dec": -21.023615
+  },
+  {
+   "name": "Albali",
+   "designation": "HR 7950",
+   "ra": 311.918969,
+   "dec": -9.495775
+  },
+  {
+   "name": "Albireo",
+   "designation": "HR 7417",
+   "ra": 292.680351,
+   "dec": 27.959692
+  },
+  {
+   "name": "Alchiba",
+   "designation": "HR 4623",
+   "ra": 182.103402,
+   "dec": -24.728875
+  },
+  {
+   "name": "Alcor",
+   "designation": "HR 5062",
+   "ra": 201.306403,
+   "dec": 54.987954
+  },
+  {
+   "name": "Alcyone",
+   "designation": "HR 1165",
+   "ra": 56.871152,
+   "dec": 24.105136
+  },
+  {
+   "name": "Aldebaran",
+   "designation": "HR 1457",
+   "ra": 68.980163,
+   "dec": 16.509302
+  },
+  {
+   "name": "Alderamin",
+   "designation": "HR 8162",
+   "ra": 319.644885,
+   "dec": 62.585574
+  },
+  {
+   "name": "Aldhanab",
+   "designation": "HR 8353",
+   "ra": 328.482192,
+   "dec": -37.364855
+  },
+  {
+   "name": "Aldhibah",
+   "designation": "HR 6396",
+   "ra": 257.19665,
+   "dec": 65.714684
+  },
+  {
+   "name": "Aldulfin",
+   "designation": "HR 7852",
+   "ra": 308.303216,
+   "dec": 11.303261
+  },
+  {
+   "name": "Alfirk",
+   "designation": "HR 8238",
+   "ra": 322.164987,
+   "dec": 70.560715
+  },
+  {
+   "name": "Algedi",
+   "designation": "HR 7754",
+   "ra": 304.513566,
+   "dec": -12.544852
+  },
+  {
+   "name": "Algenib",
+   "designation": "HR 39",
+   "ra": 3.308963,
+   "dec": 15.183594
+  },
+  {
+   "name": "Algieba",
+   "designation": "HR 4057",
+   "ra": 154.993144,
+   "dec": 19.841489
+  },
+  {
+   "name": "Algol",
+   "designation": "HR 936",
+   "ra": 47.042215,
+   "dec": 40.955648
+  },
+  {
+   "name": "Algorab",
+   "designation": "HR 4757",
+   "ra": 187.466063,
+   "dec": -16.515431
+  },
+  {
+   "name": "Alhena",
+   "designation": "HR 2421",
+   "ra": 99.42796,
+   "dec": 16.39928
+  },
+  {
+   "name": "Alioth",
+   "designation": "HR 4905",
+   "ra": 193.50729,
+   "dec": 55.959823
+  },
+  {
+   "name": "Aljanah",
+   "designation": "HR 7949",
+   "ra": 311.552843,
+   "dec": 33.970257
+  },
+  {
+   "name": "Alkaid",
+   "designation": "HR 5191",
+   "ra": 206.885157,
+   "dec": 49.313267
+  },
+  {
+   "name": "Alkalurops",
+   "designation": "HR 5733",
+   "ra": 231.122618,
+   "dec": 37.377169
+  },
+  {
+   "name": "Alkaphrah",
+   "designation": "HR 3594",
+   "ra": 135.906365,
+   "dec": 47.156525
+  },
+  {
+   "name": "Alkarab",
+   "designation": "HR 8905",
+   "ra": 351.344931,
+   "dec": 23.4041
+  },
+  {
+   "name": "Alkes",
+   "designation": "HR 4287",
+   "ra": 164.943604,
+   "dec": -18.298783
+  },
+  {
+   "name": "Almaaz",
+   "designation": "HR 1605",
+   "ra": 75.492219,
+   "dec": 43.823307
+  },
+  {
+   "name": "Almach",
+   "designation": "HR 603",
+   "ra": 30.974804,
+   "dec": 42.329725
+  },
+  {
+   "name": "Alnair",
+   "designation": "HR 8425",
+   "ra": 332.05827,
+   "dec": -46.960974
+  },
+  {
+   "name": "Alnasl",
+   "designation": "HR 6746",
+   "ra": 271.452025,
+   "dec": -30.4241
+  },
+  {
+   "name": "Alnilam",
+   "designation": "HR 1903",
+   "ra": 84.053389,
+   "dec": -1.201919
+  },
+  {
+   "name": "Alnitak",
+   "designation": "HR 1948",
+   "ra": 85.189694,
+   "dec": -1.942574
+  },
+  {
+   "name": "Alniyat",
+   "designation": "HR 6084",
+   "ra": 245.297149,
+   "dec": -25.592792
+  },
+  {
+   "name": "Alphard",
+   "designation": "HR 3748",
+   "ra": 141.896847,
+   "dec": -8.658602
+  },
+  {
+   "name": "Alphecca",
+   "designation": "HR 5793",
+   "ra": 233.67195,
+   "dec": 26.714693
+  },
+  {
+   "name": "Alpheratz",
+   "designation": "HR 15",
+   "ra": 2.096916,
+   "dec": 29.090431
+  },
+  {
+   "name": "Alpherg",
+   "designation": "HR 437",
+   "ra": 22.870873,
+   "dec": 15.345823
+  },
+  {
+   "name": "Alrakis",
+   "designation": "HR 6370",
+   "ra": 256.333807,
+   "dec": 54.470078
+  },
+  {
+   "name": "Alrescha",
+   "designation": "HR 596",
+   "ra": 30.511772,
+   "dec": 2.763735
+  },
+  {
+   "name": "Alruba",
+   "designation": "HR 6618",
+   "ra": 265.996568,
+   "dec": 53.801715
+  },
+  {
+   "name": "Alsafi",
+   "designation": "HR 7462",
+   "ra": 293.08996,
+   "dec": 69.661176
+  },
+  {
+   "name": "Alsciaukat",
+   "designation": "HR 3275",
+   "ra": 125.708792,
+   "dec": 43.188131
+  },
+  {
+   "name": "Alsephina",
+   "designation": "HR 3485",
+   "ra": 131.175944,
+   "dec": -54.708819
+  },
+  {
+   "name": "Alshain",
+   "designation": "HR 7602",
+   "ra": 298.828304,
+   "dec": 6.406763
+  },
+  {
+   "name": "Alshat",
+   "designation": "HR 7773",
+   "ra": 305.165898,
+   "dec": -12.759079
+  },
+  {
+   "name": "Altair",
+   "designation": "HR 7557",
+   "ra": 297.695827,
+   "dec": 8.868321
+  },
+  {
+   "name": "Altais",
+   "designation": "HR 7310",
+   "ra": 288.13875,
+   "dec": 67.661541
+  },
+  {
+   "name": "Alterf",
+   "designation": "HR 3773",
+   "ra": 142.930115,
+   "dec": 22.96797
+  },
+  {
+   "name": "Aludra",
+   "designation": "HR 2827",
+   "ra": 111.02376,
+   "dec": -29.303106
+  },
+  {
+   "name": "Alula Australis",
+   "designation": "HR 4375",
+   "ra": 169.545423,
+   "dec": 31.529161
+  },
+  {
+   "name": "Alula Borealis",
+   "designation": "HR 4377",
+   "ra": 169.619737,
+   "dec": 33.094305
+  },
+  {
+   "name": "Alya",
+   "designation": "HR 7141",
+   "ra": 284.054949,
+   "dec": 4.203602
+  },
+  {
+   "name": "Alzirr",
+   "designation": "HR 2484",
+   "ra": 101.322351,
+   "dec": 12.895592
+  },
+  {
+   "name": "Amadioha",
+   "designation": "HD 43197",
+   "ra": 93.39859,
+   "dec": -29.897264
+  },
+  {
+   "name": "Amansinaya",
+   "designation": "WASP-34",
+   "ra": 165.399575,
+   "dec": -23.860662
+  },
+  {
+   "name": "Anadolu",
+   "designation": "WASP-52",
+   "ra": 348.494823,
+   "dec": 8.76127
+  },
+  {
+   "name": "Ancha",
+   "designation": "HR 8499",
+   "ra": 334.208485,
+   "dec": -7.783291
+  },
+  {
+   "name": "Angetenar",
+   "designation": "HR 850",
+   "ra": 42.759674,
+   "dec": -21.004018
+  },
+  {
+   "name": "Aniara",
+   "designation": "HD 102956",
+   "ra": 177.843796,
+   "dec": 57.640734
+  },
+  {
+   "name": "Ankaa",
+   "designation": "HR 99",
+   "ra": 6.570939,
+   "dec": -42.306084
+  },
+  {
+   "name": "Anser",
+   "designation": "HR 7405",
+   "ra": 292.176375,
+   "dec": 24.664903
+  },
+  {
+   "name": "Antares",
+   "designation": "HR 6134",
+   "ra": 247.351915,
+   "dec": -26.432003
+  },
+  {
+   "name": "Arcalís",
+   "designation": "HD 131496",
+   "ra": 223.345951,
+   "dec": 18.235409
+  },
+  {
+   "name": "Arcturus",
+   "designation": "HR 5340",
+   "ra": 213.9153,
+   "dec": 19.182409
+  },
+  {
+   "name": "Arkab Posterior",
+   "designation": "HR 7343",
+   "ra": 290.80474,
+   "dec": -44.799779
+  },
+  {
+   "name": "Arkab Prior",
+   "designation": "HR 7337",
+   "ra": 290.659551,
+   "dec": -44.458959
+  },
+  {
+   "name": "Arneb",
+   "designation": "HR 1865",
+   "ra": 83.182567,
+   "dec": -17.822289
+  },
+  {
+   "name": "Ascella",
+   "designation": "HR 7194",
+   "ra": 285.653043,
+   "dec": -29.880063
+  },
+  {
+   "name": "Asellus Australis",
+   "designation": "HR 3461",
+   "ra": 131.171248,
+   "dec": 18.154309
+  },
+  {
+   "name": "Asellus Borealis",
+   "designation": "HR 3449",
+   "ra": 130.821442,
+   "dec": 21.468501
+  },
+  {
+   "name": "Ashlesha",
+   "designation": "HR 3482",
+   "ra": 131.693794,
+   "dec": 6.418809
+  },
+  {
+   "name": "Aspidiske",
+   "designation": "HR 3699",
+   "ra": 139.272529,
+   "dec": -59.275232
+  },
+  {
+   "name": "Asterope",
+   "designation": "HR 1151",
+   "ra": 56.476987,
+   "dec": 24.554512
+  },
+  {
+   "name": "Atakoraka",
+   "designation": "WASP-64",
+   "ra": 101.115022,
+   "dec": -32.858383
+  },
+  {
+   "name": "Athebyne",
+   "designation": "HR 6132",
+   "ra": 245.997858,
+   "dec": 61.514214
+  },
+  {
+   "name": "Atik",
+   "designation": "HR 1131",
+   "ra": 56.07972,
+   "dec": 32.28824
+  },
+  {
+   "name": "Atlas",
+   "designation": "HR 1178",
+   "ra": 57.290597,
+   "dec": 24.053415
+  },
+  {
+   "name": "Atria",
+   "designation": "HR 6217",
+   "ra": 252.166229,
+   "dec": -69.027712
+  },
+  {
+   "name": "Avior",
+   "designation": "HR 3307",
+   "ra": 125.62848,
+   "dec": -59.509484
+  },
+  {
+   "name": "Axólotl",
+   "designation": "HD 224693",
+   "ra": 359.974298,
+   "dec": -22.428116
+  },
+  {
+   "name": "Ayeyarwady",
+   "designation": "HD 18742",
+   "ra": 45.044402,
+   "dec": -20.802604
+  },
+  {
+   "name": "Azelfafage",
+   "designation": "HR 8301",
+   "ra": 325.523602,
+   "dec": 51.189623
+  },
+  {
+   "name": "Azha",
+   "designation": "HR 874",
+   "ra": 44.106873,
+   "dec": -8.898145
+  },
+  {
+   "name": "Azmidi",
+   "designation": "HR 3045",
+   "ra": 117.323563,
+   "dec": -24.859786
+  },
+  {
+   "name": "Baekdu",
+   "designation": "HD 133086",
+   "ra": 224.201473,
+   "dec": 74.900923
+  },
+  {
+   "name": "Barnard's Star",
+   "designation": "GJ 699",
+   "ra": 269.454023,
+   "dec": 4.668288
+  },
+  {
+   "name": "Baten Kaitos",
+   "designation": "HR 539",
+   "ra": 27.865137,
+   "dec": -10.335044
+  },
+  {
+   "name": "Beemim",
+   "designation": "HR 1393",
+   "ra": 66.009239,
+   "dec": -34.016848
+  },
+  {
+   "name": "Beid",
+   "designation": "HR 1298",
+   "ra": 62.966415,
+   "dec": -6.83758
+  },
+  {
+   "name": "Belel",
+   "designation": "HD 181342",
+   "ra": 290.267627,
+   "dec": -23.61957
+  },
+  {
+   "name": "Bélénos",
+   "designation": "HD 8574",
+   "ra": 21.302148,
+   "dec": 28.566695
+  },
+  {
+   "name": "Bellatrix",
+   "designation": "HR 1790",
+   "ra": 81.282764,
+   "dec": 6.349703
+  },
+  {
+   "name": "Berehynia",
+   "designation": "HAT-P-15",
+   "ra": 66.248062,
+   "dec": 39.460642
+  },
+  {
+   "name": "Betelgeuse",
+   "designation": "HR 2061",
+   "ra": 88.792939,
+   "dec": 7.407064
+  },
+  {
+   "name": "Bharani",
+   "designation": "HR 838",
+   "ra": 42.495972,
+   "dec": 27.260507
+  },
+  {
+   "name": "Bibhā",
+   "designation": "HD 86081",
+   "ra": 149.024661,
+   "dec": -3.808423
+  },
+  {
+   "name": "Biham",
+   "designation": "HR 8450",
+   "ra": 332.549939,
+   "dec": 6.197863
+  },
+  {
+   "name": "Bosona",
+   "designation": "HD 206610",
+   "ra": 325.853751,
+   "dec": -7.408253
+  },
+  {
+   "name": "Botein",
+   "designation": "HR 951",
+   "ra": 47.907356,
+   "dec": 19.726674
+  },
+  {
+   "name": "Brachium",
+   "designation": "HR 5603",
+   "ra": 226.017567,
+   "dec": -25.281961
+  },
+  {
+   "name": "Bubup",
+   "designation": "HD 38283",
+   "ra": 84.258403,
+   "dec": -73.699346
+  },
+  {
+   "name": "Buna",
+   "designation": "HD 16175",
+   "ra": 39.257963,
+   "dec": 42.06263
+  },
+  {
+   "name": "Bunda",
+   "designation": "HR 8264",
+   "ra": 324.437956,
+   "dec": -7.854202
+  },
+  {
+   "name": "Canopus",
+   "designation": "HR 2326",
+   "ra": 95.987958,
+   "dec": -52.695661
+  },
+  {
+   "name": "Capella",
+   "designation": "HR 1708",
+   "ra": 79.172328,
+   "dec": 45.997991
+  },
+  {
+   "name": "Caph",
+   "designation": "HR 21",
+   "ra": 2.294522,
+   "dec": 59.149781
+  },
+  {
+   "name": "Castor",
+   "designation": "HR 2891",
+   "ra": 113.649428,
+   "dec": 31.888276
+  },
+  {
+   "name": "Castula",
+   "designation": "HR 265",
+   "ra": 14.166271,
+   "dec": 59.181055
+  },
+  {
+   "name": "Cebalrai",
+   "designation": "HR 6603",
+   "ra": 265.868136,
+   "dec": 4.5673
+  },
+  {
+   "name": "Ceibo",
+   "designation": "HD 63454",
+   "ra": 114.841057,
+   "dec": -78.278974
+  },
+  {
+   "name": "Celaeno",
+   "designation": "HR 1140",
+   "ra": 56.200893,
+   "dec": 24.289468
+  },
+  {
+   "name": "Cervantes",
+   "designation": "HR 6585",
+   "ra": 266.036255,
+   "dec": -51.834051
+  },
+  {
+   "name": "Chalawan",
+   "designation": "HR 4277",
+   "ra": 164.866553,
+   "dec": 40.430256
+  },
+  {
+   "name": "Chamukuy",
+   "designation": "HR 1412",
+   "ra": 67.165586,
+   "dec": 15.870882
+  },
+  {
+   "name": "Chaophraya",
+   "designation": "WASP-50",
+   "ra": 43.688059,
+   "dec": -10.898063
+  },
+  {
+   "name": "Chara",
+   "designation": "HR 4785",
+   "ra": 188.435603,
+   "dec": 41.357479
+  },
+  {
+   "name": "Chasoň",
+   "designation": "HAT-P-5",
+   "ra": 274.40547,
+   "dec": 36.621436
+  },
+  {
+   "name": "Chechia",
+   "designation": "HD 192699",
+   "ra": 304.025017,
+   "dec": 4.580795
+  },
+  {
+   "name": "Chertan",
+   "designation": "HR 4359",
+   "ra": 168.560019,
+   "dec": 15.429571
+  },
+  {
+   "name": "Citadelle",
+   "designation": "HD 1502",
+   "ra": 4.82111,
+   "dec": 14.054756
+  },
+  {
+   "name": "Citalá",
+   "designation": "HD 52265",
+   "ra": 105.075149,
+   "dec": -5.367161
+  },
+  {
+   "name": "Cocibolca",
+   "designation": "HD 4208",
+   "ra": 11.111045,
+   "dec": -26.515683
+  },
+  {
+   "name": "Copernicus",
+   "designation": "HR 3522",
+   "ra": 133.149212,
+   "dec": 28.33082
+  },
+  {
+   "name": "Cor Caroli",
+   "designation": "HR 4915",
+   "ra": 194.006943,
+   "dec": 38.318376
+  },
+  {
+   "name": "Cujam",
+   "designation": "HR 6117",
+   "ra": 246.353979,
+   "dec": 14.033274
+  },
+  {
+   "name": "Cursa",
+   "designation": "HR 1666",
+   "ra": 76.96244,
+   "dec": -5.086446
+  },
+  {
+   "name": "Dabih",
+   "designation": "HR 7776",
+   "ra": 305.252803,
+   "dec": -14.781405
+  },
+  {
+   "name": "Dalim",
+   "designation": "HR 963",
+   "ra": 48.018864,
+   "dec": -28.98762
+  },
+  {
+   "name": "Deneb",
+   "designation": "HR 7924",
+   "ra": 310.35798,
+   "dec": 45.280339
+  },
+  {
+   "name": "Deneb Algedi",
+   "designation": "HR 8322",
+   "ra": 326.760184,
+   "dec": -16.127287
+  },
+  {
+   "name": "Denebola",
+   "designation": "HR 4534",
+   "ra": 177.26491,
+   "dec": 14.572058
+  },
+  {
+   "name": "Diadem",
+   "designation": "HR 4968",
+   "ra": 197.497029,
+   "dec": 17.529447
+  },
+  {
+   "name": "Dingolay",
+   "designation": "HD 96063",
+   "ra": 166.185228,
+   "dec": -2.513218
+  },
+  {
+   "name": "Diphda",
+   "designation": "HR 188",
+   "ra": 10.897379,
+   "dec": -17.986606
+  },
+  {
+   "name": "Dìwö",
+   "designation": "WASP-17",
+   "ra": 239.962287,
+   "dec": -28.061753
+  },
+  {
+   "name": "Diya",
+   "designation": "WASP-72",
+   "ra": 41.040041,
+   "dec": -30.169045
+  },
+  {
+   "name": "Dofida",
+   "designation": "HD 117618",
+   "ra": 203.106482,
+   "dec": -47.271365
+  },
+  {
+   "name": "Dombay",
+   "designation": "HAT-P-3",
+   "ra": 206.094141,
+   "dec": 48.028668
+  },
+  {
+   "name": "Dschubba",
+   "designation": "HR 5953",
+   "ra": 240.083359,
+   "dec": -22.62171
+  },
+  {
+   "name": "Dubhe",
+   "designation": "HR 4301",
+   "ra": 165.931965,
+   "dec": 61.751035
+  },
+  {
+   "name": "Dziban",
+   "designation": "HR 6636",
+   "ra": 265.484814,
+   "dec": 72.148847
+  },
+  {
+   "name": "Ebla",
+   "designation": "HD 218566",
+   "ra": 347.294696,
+   "dec": -2.260746
+  },
+  {
+   "name": "Edasich",
+   "designation": "HR 5744",
+   "ra": 231.232396,
+   "dec": 58.966063
+  },
+  {
+   "name": "Electra",
+   "designation": "HR 1142",
+   "ra": 56.218904,
+   "dec": 24.113336
+  },
+  {
+   "name": "Elgafar",
+   "designation": "HR 5409",
+   "ra": 217.050575,
+   "dec": -2.227957
+  },
+  {
+   "name": "Elkurud",
+   "designation": "HR 2177",
+   "ra": 91.881801,
+   "dec": -37.25292
+  },
+  {
+   "name": "Elnath",
+   "designation": "HR 1791",
+   "ra": 81.572971,
+   "dec": 28.607452
+  },
+  {
+   "name": "Eltanin",
+   "designation": "HR 6705",
+   "ra": 269.151541,
+   "dec": 51.488896
+  },
+  {
+   "name": "Emiw",
+   "designation": "HD 7199",
+   "ra": 17.696756,
+   "dec": -66.188164
+  },
+  {
+   "name": "Enif",
+   "designation": "HR 8308",
+   "ra": 326.046484,
+   "dec": 9.875009
+  },
+  {
+   "name": "Errai",
+   "designation": "HR 8974",
+   "ra": 354.836655,
+   "dec": 77.632313
+  },
+  {
+   "name": "Fafnir",
+   "designation": "HR 6945",
+   "ra": 276.496406,
+   "dec": 65.56348
+  },
+  {
+   "name": "Fang",
+   "designation": "HR 5944",
+   "ra": 239.712972,
+   "dec": -26.114108
+  },
+  {
+   "name": "Fawaris",
+   "designation": "HR 7528",
+   "ra": 296.243658,
+   "dec": 45.13081
+  },
+  {
+   "name": "Felis",
+   "designation": "HR 3923",
+   "ra": 148.717528,
+   "dec": -19.009336
+  },
+  {
+   "name": "Felixvarela",
+   "designation": "BD-17 63",
+   "ra": 7.142942,
+   "dec": -16.226345
+  },
+  {
+   "name": "Flegetonte",
+   "designation": "HD 102195",
+   "ra": 176.42622,
+   "dec": 2.821479
+  },
+  {
+   "name": "Fomalhaut",
+   "designation": "HR 8728",
+   "ra": 344.412693,
+   "dec": -29.622237
+  },
+  {
+   "name": "Formosa",
+   "designation": "HD 100655",
+   "ra": 173.765637,
+   "dec": 20.441545
+  },
+  {
+   "name": "Franz",
+   "designation": "HAT-P-14",
+   "ra": 260.11616,
+   "dec": 38.242197
+  },
+  {
+   "name": "Fulu",
+   "designation": "HR 153",
+   "ra": 9.242851,
+   "dec": 53.896908
+  },
+  {
+   "name": "Fumalsamakah",
+   "designation": "HR 8773",
+   "ra": 345.969225,
+   "dec": 3.820045
+  },
+  {
+   "name": "Funi",
+   "designation": "HD 109246",
+   "ra": 188.029952,
+   "dec": 74.489547
+  },
+  {
+   "name": "Furud",
+   "designation": "HR 2282",
+   "ra": 95.0783,
+   "dec": -30.063367
+  },
+  {
+   "name": "Fuyue",
+   "designation": "HR 6630",
+   "ra": 267.464503,
+   "dec": -37.043305
+  },
+  {
+   "name": "Gacrux",
+   "designation": "HR 4763",
+   "ra": 187.791498,
+   "dec": -57.113213
+  },
+  {
+   "name": "Gakyid",
+   "designation": "HD 73534",
+   "ra": 129.815846,
+   "dec": 12.960375
+  },
+  {
+   "name": "Geminga",
+   "designation": "PSR B0633+17",
+   "ra": 98.475638,
+   "dec": 17.770253
+  },
+  {
+   "name": "Giausar",
+   "designation": "HR 4434",
+   "ra": 172.85092,
+   "dec": 69.331075
+  },
+  {
+   "name": "Gienah",
+   "designation": "HR 4662",
+   "ra": 183.951543,
+   "dec": -17.541929
+  },
+  {
+   "name": "Ginan",
+   "designation": "HR 4700",
+   "ra": 185.340039,
+   "dec": -60.401147
+  },
+  {
+   "name": "Gloas",
+   "designation": "WASP-13",
+   "ra": 140.102977,
+   "dec": 33.882417
+  },
+  {
+   "name": "Gomeisa",
+   "designation": "HR 2845",
+   "ra": 111.787674,
+   "dec": 8.289316
+  },
+  {
+   "name": "Grumium",
+   "designation": "HR 6688",
+   "ra": 268.382207,
+   "dec": 56.872646
+  },
+  {
+   "name": "Gudja",
+   "designation": "HR 5879",
+   "ra": 237.184903,
+   "dec": 18.141564
+  },
+  {
+   "name": "Gumala",
+   "designation": "HD 179949",
+   "ra": 288.888459,
+   "dec": -24.179354
+  },
+  {
+   "name": "Guniibuu",
+   "designation": "HR 6402",
+   "ra": 258.837875,
+   "dec": -26.598892
+  },
+  {
+   "name": "Hadar",
+   "designation": "HR 5267",
+   "ra": 210.955856,
+   "dec": -60.373035
+  },
+  {
+   "name": "Haedus",
+   "designation": "HR 1641",
+   "ra": 76.628722,
+   "dec": 41.234476
+  },
+  {
+   "name": "Hamal",
+   "designation": "HR 617",
+   "ra": 31.793357,
+   "dec": 23.462418
+  },
+  {
+   "name": "Hassaleh",
+   "designation": "HR 1577",
+   "ra": 74.248421,
+   "dec": 33.1661
+  },
+  {
+   "name": "Hatysa",
+   "designation": "HR 1899",
+   "ra": 83.858258,
+   "dec": -5.909901
+  },
+  {
+   "name": "Helvetios",
+   "designation": "HR 8729",
+   "ra": 344.366583,
+   "dec": 20.768831
+  },
+  {
+   "name": "Heze",
+   "designation": "HR 5107",
+   "ra": 203.6733,
+   "dec": -0.59582
+  },
+  {
+   "name": "Hoggar",
+   "designation": "HD 28678",
+   "ra": 67.856059,
+   "dec": 4.575295
+  },
+  {
+   "name": "Homam",
+   "designation": "HR 8634",
+   "ra": 340.365503,
+   "dec": 10.831363
+  },
+  {
+   "name": "Horna",
+   "designation": "HAT-P-38",
+   "ra": 35.383251,
+   "dec": 32.246136
+  },
+  {
+   "name": "Hunahpú",
+   "designation": "HD 98219",
+   "ra": 169.448138,
+   "dec": -23.975415
+  },
+  {
+   "name": "Hunor",
+   "designation": "HAT-P-2",
+   "ra": 245.151491,
+   "dec": 41.048086
+  },
+  {
+   "name": "Iklil",
+   "designation": "HR 5928",
+   "ra": 239.221151,
+   "dec": -29.214073
+  },
+  {
+   "name": "Illyrian",
+   "designation": "HD 82886",
+   "ra": 143.938267,
+   "dec": 34.780742
+  },
+  {
+   "name": "Imai",
+   "designation": "HR 4656",
+   "ra": 183.78632,
+   "dec": -58.748927
+  },
+  {
+   "name": "Inquill",
+   "designation": "HD 156411",
+   "ra": 259.964168,
+   "dec": -48.54932
+  },
+  {
+   "name": "Intan",
+   "designation": "HD 20868",
+   "ra": 50.177891,
+   "dec": -33.730104
+  },
+  {
+   "name": "Intercrus",
+   "designation": "HR 3743",
+   "ra": 142.166618,
+   "dec": 45.601482
+  },
+  {
+   "name": "Irena",
+   "designation": "WASP-38",
+   "ra": 243.959855,
+   "dec": 10.032579
+  },
+  {
+   "name": "Itonda",
+   "designation": "HD 208487",
+   "ra": 329.332698,
+   "dec": -37.763624
+  },
+  {
+   "name": "Izar",
+   "designation": "HR 5506",
+   "ra": 221.246763,
+   "dec": 27.074207
+  },
+  {
+   "name": "Jabbah",
+   "designation": "HR 6027",
+   "ra": 242.998894,
+   "dec": -19.460708
+  },
+  {
+   "name": "Jishui",
+   "designation": "HR 2930",
+   "ra": 114.791387,
+   "dec": 34.584346
+  },
+  {
+   "name": "Kaffaljidhma",
+   "designation": "HR 804",
+   "ra": 40.825163,
+   "dec": 3.235816
+  },
+  {
+   "name": "Kalausi",
+   "designation": "HD 83443",
+   "ra": 144.299282,
+   "dec": -43.272204
+  },
+  {
+   "name": "Kamuy",
+   "designation": "HD 145457",
+   "ra": 242.51631,
+   "dec": 26.742748
+  },
+  {
+   "name": "Kang",
+   "designation": "HR 5315",
+   "ra": 213.223939,
+   "dec": -10.273704
+  },
+  {
+   "name": "Karaka",
+   "designation": "HD 137388",
+   "ra": 233.916337,
+   "dec": -80.204594
+  },
+  {
+   "name": "Kaus Australis",
+   "designation": "HR 6879",
+   "ra": 276.042993,
+   "dec": -34.384616
+  },
+  {
+   "name": "Kaus Borealis",
+   "designation": "HR 6913",
+   "ra": 276.992668,
+   "dec": -25.421701
+  },
+  {
+   "name": "Kaus Media",
+   "designation": "HR 6859",
+   "ra": 275.248508,
+   "dec": -29.828104
+  },
+  {
+   "name": "Kaveh",
+   "designation": "HD 175541",
+   "ra": 283.92035,
+   "dec": 4.265323
+  },
+  {
+   "name": "Keid",
+   "designation": "HR 1325",
+   "ra": 63.817999,
+   "dec": -7.652872
+  },
+  {
+   "name": "Khambalia",
+   "designation": "HR 5359",
+   "ra": 214.777468,
+   "dec": -13.371096
+  },
+  {
+   "name": "Kitalpha",
+   "designation": "HR 8131",
+   "ra": 318.955949,
+   "dec": 5.247865
+  },
+  {
+   "name": "Kochab",
+   "designation": "HR 5563",
+   "ra": 222.676357,
+   "dec": 74.155504
+  },
+  {
+   "name": "Koeia",
+   "designation": "HIP 12961",
+   "ra": 41.678695,
+   "dec": -23.086612
+  },
+  {
+   "name": "Koit",
+   "designation": "XO-4",
+   "ra": 110.388168,
+   "dec": 58.268087
+  },
+  {
+   "name": "Kornephoros",
+   "designation": "HR 6148",
+   "ra": 247.554998,
+   "dec": 21.489611
+  },
+  {
+   "name": "Kraz",
+   "designation": "HR 4786",
+   "ra": 188.59681,
+   "dec": -23.396759
+  },
+  {
+   "name": "Kurhah",
+   "designation": "HR 8417",
+   "ra": 330.947724,
+   "dec": 64.627971
+  },
+  {
+   "name": "La Superba",
+   "designation": "HR 4846",
+   "ra": 191.282615,
+   "dec": 45.440257
+  },
+  {
+   "name": "Larawag",
+   "designation": "HR 6241",
+   "ra": 252.540878,
+   "dec": -34.293232
+  },
+  {
+   "name": "Lerna",
+   "designation": "HAT-P-42",
+   "ra": 135.344371,
+   "dec": 6.097227
+  },
+  {
+   "name": "Lesath",
+   "designation": "HR 6508",
+   "ra": 262.690979,
+   "dec": -37.295813
+  },
+  {
+   "name": "Libertas",
+   "designation": "HR 7595",
+   "ra": 298.562008,
+   "dec": 8.461453
+  },
+  {
+   "name": "Lich",
+   "designation": "PSR B1257+12",
+   "ra": 195.012701,
+   "dec": 12.682417
+  },
+  {
+   "name": "Liesma",
+   "designation": "HD 118203",
+   "ra": 203.510581,
+   "dec": 53.728527
+  },
+  {
+   "name": "Lilii Borea",
+   "designation": "HR 824",
+   "ra": 41.977256,
+   "dec": 29.247115
+  },
+  {
+   "name": "Lionrock",
+   "designation": "HD 212771",
+   "ra": 336.762801,
+   "dec": -17.263656
+  },
+  {
+   "name": "Lucilinburhuc",
+   "designation": "HD 45350",
+   "ra": 97.190463,
+   "dec": 38.962962
+  },
+  {
+   "name": "Lusitânia",
+   "designation": "HD 45652",
+   "ra": 97.304966,
+   "dec": 10.933891
+  },
+  {
+   "name": "Maasym",
+   "designation": "HR 6526",
+   "ra": 262.684626,
+   "dec": 26.110645
+  },
+  {
+   "name": "Macondo",
+   "designation": "HD 93083",
+   "ra": 161.087146,
+   "dec": -33.577024
+  },
+  {
+   "name": "Mago",
+   "designation": "HD 32518",
+   "ra": 77.403,
+   "dec": 69.639404
+  },
+  {
+   "name": "Mahasim",
+   "designation": "HR 2095",
+   "ra": 89.930292,
+   "dec": 37.212585
+  },
+  {
+   "name": "Mahsati",
+   "designation": "HD 152581",
+   "ra": 253.431594,
+   "dec": 11.973748
+  },
+  {
+   "name": "Maia",
+   "designation": "HR 1149",
+   "ra": 56.456695,
+   "dec": 24.367751
+  },
+  {
+   "name": "Malmok",
+   "designation": "WASP-39",
+   "ra": 217.32673,
+   "dec": -3.444501
+  },
+  {
+   "name": "Marfik",
+   "designation": "HR 6149",
+   "ra": 247.728453,
+   "dec": 1.983888
+  },
+  {
+   "name": "Markab",
+   "designation": "HR 8781",
+   "ra": 346.190223,
+   "dec": 15.205267
+  },
+  {
+   "name": "Markeb",
+   "designation": "HR 3734",
+   "ra": 140.528407,
+   "dec": -55.010667
+  },
+  {
+   "name": "Márohu",
+   "designation": "WASP-6",
+   "ra": 348.157237,
+   "dec": -22.673966
+  },
+  {
+   "name": "Marsic",
+   "designation": "HR 6008",
+   "ra": 242.018857,
+   "dec": 17.04698
+  },
+  {
+   "name": "Matar",
+   "designation": "HR 8650",
+   "ra": 340.750579,
+   "dec": 30.221244
+  },
+  {
+   "name": "Mazaalai",
+   "designation": "HAT-P-21",
+   "ra": 171.274941,
+   "dec": 41.027964
+  },
+  {
+   "name": "Mebsuta",
+   "designation": "HR 2473",
+   "ra": 100.983026,
+   "dec": 25.131127
+  },
+  {
+   "name": "Megrez",
+   "designation": "HR 4660",
+   "ra": 183.856503,
+   "dec": 57.032615
+  },
+  {
+   "name": "Meissa",
+   "designation": "HR 1879",
+   "ra": 83.784486,
+   "dec": 9.934156
+  },
+  {
+   "name": "Mekbuda",
+   "designation": "HR 2650",
+   "ra": 106.027215,
+   "dec": 20.570295
+  },
+  {
+   "name": "Meleph",
+   "designation": "HR 3429",
+   "ra": 130.112544,
+   "dec": 19.544809
+  },
+  {
+   "name": "Menkalinan",
+   "designation": "HR 2088",
+   "ra": 89.882179,
+   "dec": 44.947433
+  },
+  {
+   "name": "Menkar",
+   "designation": "HR 911",
+   "ra": 45.569885,
+   "dec": 4.089737
+  },
+  {
+   "name": "Menkent",
+   "designation": "HR 5288",
+   "ra": 211.670617,
+   "dec": -36.369958
+  },
+  {
+   "name": "Menkib",
+   "designation": "HR 1228",
+   "ra": 59.741253,
+   "dec": 35.791032
+  },
+  {
+   "name": "Merak",
+   "designation": "HR 4295",
+   "ra": 165.460319,
+   "dec": 56.382426
+  },
+  {
+   "name": "Merga",
+   "designation": "HR 5533",
+   "ra": 222.327791,
+   "dec": 46.116206
+  },
+  {
+   "name": "Meridiana",
+   "designation": "HR 7254",
+   "ra": 287.368087,
+   "dec": -37.904473
+  },
+  {
+   "name": "Merope",
+   "designation": "HR 1156",
+   "ra": 56.581552,
+   "dec": 23.948348
+  },
+  {
+   "name": "Mesarthim",
+   "designation": "HR 546",
+   "ra": 28.38256,
+   "dec": 19.293852
+  },
+  {
+   "name": "Miaplacidus",
+   "designation": "HR 3685",
+   "ra": 138.299906,
+   "dec": -69.717208
+  },
+  {
+   "name": "Mimosa",
+   "designation": "HR 4853",
+   "ra": 191.930263,
+   "dec": -59.688764
+  },
+  {
+   "name": "Minchir",
+   "designation": "HR 3418",
+   "ra": 129.689323,
+   "dec": 3.341436
+  },
+  {
+   "name": "Minelauva",
+   "designation": "HR 4910",
+   "ra": 193.900869,
+   "dec": 3.39747
+  },
+  {
+   "name": "Mintaka",
+   "designation": "HR 1852",
+   "ra": 83.001667,
+   "dec": -0.299095
+  },
+  {
+   "name": "Mira",
+   "designation": "HR 681",
+   "ra": 34.836617,
+   "dec": -2.97764
+  },
+  {
+   "name": "Mirach",
+   "designation": "HR 337",
+   "ra": 17.433013,
+   "dec": 35.620557
+  },
+  {
+   "name": "Miram",
+   "designation": "HR 834",
+   "ra": 42.674207,
+   "dec": 55.895497
+  },
+  {
+   "name": "Mirfak",
+   "designation": "HR 1017",
+   "ra": 51.080709,
+   "dec": 49.861179
+  },
+  {
+   "name": "Mirzam",
+   "designation": "HR 2294",
+   "ra": 95.674939,
+   "dec": -17.955919
+  },
+  {
+   "name": "Misam",
+   "designation": "HR 941",
+   "ra": 47.374048,
+   "dec": 44.857541
+  },
+  {
+   "name": "Mizar",
+   "designation": "HR 5054",
+   "ra": 200.981429,
+   "dec": 54.925362
+  },
+  {
+   "name": "Moldoveanu",
+   "designation": "XO-1",
+   "ra": 240.54936,
+   "dec": 28.169561
+  },
+  {
+   "name": "Mönch",
+   "designation": "HD 130322",
+   "ra": 221.886361,
+   "dec": -0.281474
+  },
+  {
+   "name": "Montuno",
+   "designation": "WASP-79",
+   "ra": 66.370903,
+   "dec": -30.600447
+  },
+  {
+   "name": "Morava",
+   "designation": "WASP-60",
+   "ra": 356.666561,
+   "dec": 31.155937
+  },
+  {
+   "name": "Moriah",
+   "designation": "HAT-P-23",
+   "ra": 306.123848,
+   "dec": 16.76217
+  },
+  {
+   "name": "Mothallah",
+   "designation": "HR 544",
+   "ra": 28.27045,
+   "dec": 29.578826
+  },
+  {
+   "name": "Mouhoun",
+   "designation": "HD 30856",
+   "ra": 72.574423,
+   "dec": -24.368843
+  },
+  {
+   "name": "Mpingo",
+   "designation": "WASP-71",
+   "ra": 29.26335,
+   "dec": 0.758855
+  },
+  {
+   "name": "Muliphein",
+   "designation": "HR 2657",
+   "ra": 105.939554,
+   "dec": -15.633286
+  },
+  {
+   "name": "Muphrid",
+   "designation": "HR 5235",
+   "ra": 208.671161,
+   "dec": 18.397717
+  },
+  {
+   "name": "Muscida",
+   "designation": "HR 3323",
+   "ra": 127.566128,
+   "dec": 60.71817
+  },
+  {
+   "name": "Musica",
+   "designation": "HR 8030",
+   "ra": 314.608058,
+   "dec": 10.839286
+  },
+  {
+   "name": "Muspelheim",
+   "designation": "HAT-P-29",
+   "ra": 33.13116,
+   "dec": 51.778767
+  },
+  {
+   "name": "Nahn",
+   "designation": "HR 3627",
+   "ra": 137.339722,
+   "dec": 22.045446
+  },
+  {
+   "name": "Naledi",
+   "designation": "WASP-62",
+   "ra": 87.139974,
+   "dec": -63.988441
+  },
+  {
+   "name": "Naos",
+   "designation": "HR 3165",
+   "ra": 120.896031,
+   "dec": -40.003148
+  },
+  {
+   "name": "Nashira",
+   "designation": "HR 8278",
+   "ra": 325.022735,
+   "dec": -16.662308
+  },
+  {
+   "name": "Násti",
+   "designation": "HD 68988",
+   "ra": 124.592386,
+   "dec": 61.460721
+  },
+  {
+   "name": "Natasha",
+   "designation": "HD 85390",
+   "ra": 147.510404,
+   "dec": -49.790266
+  },
+  {
+   "name": "Nekkar",
+   "designation": "HR 5602",
+   "ra": 225.48651,
+   "dec": 40.390567
+  },
+  {
+   "name": "Nembus",
+   "designation": "HR 464",
+   "ra": 24.498154,
+   "dec": 48.628214
+  },
+  {
+   "name": "Nenque",
+   "designation": "HD 6434",
+   "ra": 16.167293,
+   "dec": -39.488218
+  },
+  {
+   "name": "Nervia",
+   "designation": "HD 49674",
+   "ra": 102.877151,
+   "dec": 40.867757
+  },
+  {
+   "name": "Nganurganity",
+   "designation": "HR 2646",
+   "ra": 105.429782,
+   "dec": -27.93483
+  },
+  {
+   "name": "Nihal",
+   "designation": "HR 1829",
+   "ra": 82.061346,
+   "dec": -20.759441
+  },
+  {
+   "name": "Nikawiy",
+   "designation": "HD 136418",
+   "ra": 229.77576,
+   "dec": 41.733206
+  },
+  {
+   "name": "Nosaxa",
+   "designation": "HD 48265",
+   "ra": 100.007196,
+   "dec": -48.541956
+  },
+  {
+   "name": "Nunki",
+   "designation": "HR 7121",
+   "ra": 283.81636,
+   "dec": -26.296724
+  },
+  {
+   "name": "Nusakan",
+   "designation": "HR 5747",
+   "ra": 231.957211,
+   "dec": 29.105699
+  },
+  {
+   "name": "Nushagak",
+   "designation": "HD 17156",
+   "ra": 42.435361,
+   "dec": 71.753231
+  },
+  {
+   "name": "Nyamien",
+   "designation": "WASP-15",
+   "ra": 208.927967,
+   "dec": -32.159615
+  },
+  {
+   "name": "Ogma",
+   "designation": "HD 149026",
+   "ra": 247.623409,
+   "dec": 38.347311
+  },
+  {
+   "name": "Okab",
+   "designation": "HR 7235",
+   "ra": 286.352533,
+   "dec": 13.863477
+  },
+  {
+   "name": "Paikauhale",
+   "designation": "HR 6165",
+   "ra": 248.970637,
+   "dec": -28.216017
+  },
+  {
+   "name": "Parumleo",
+   "designation": "WASP-32",
+   "ra": 3.961699,
+   "dec": 1.200441
+  },
+  {
+   "name": "Peacock",
+   "designation": "HR 7790",
+   "ra": 306.411904,
+   "dec": -56.73509
+  },
+  {
+   "name": "Petra",
+   "designation": "WASP-80",
+   "ra": 303.167372,
+   "dec": -2.14422
+  },
+  {
+   "name": "Phact",
+   "designation": "HR 1956",
+   "ra": 84.912254,
+   "dec": -34.07411
+  },
+  {
+   "name": "Phecda",
+   "designation": "HR 4554",
+   "ra": 178.457679,
+   "dec": 53.694758
+  },
+  {
+   "name": "Pherkad",
+   "designation": "HR 5735",
+   "ra": 230.18215,
+   "dec": 71.834017
+  },
+  {
+   "name": "Phoenicia",
+   "designation": "HD 192263",
+   "ra": 303.499356,
+   "dec": -0.866881
+  },
+  {
+   "name": "Piautos",
+   "designation": "HR 3268",
+   "ra": 125.133901,
+   "dec": 24.022311
+  },
+  {
+   "name": "Pincoya",
+   "designation": "HD 164604",
+   "ra": 270.778888,
+   "dec": -28.560655
+  },
+  {
+   "name": "Pipirima",
+   "designation": "HR 6252",
+   "ra": 253.083939,
+   "dec": -38.017535
+  },
+  {
+   "name": "Pipoltr",
+   "designation": "TrES-3",
+   "ra": 268.029244,
+   "dec": 37.546177
+  },
+  {
+   "name": "Pleione",
+   "designation": "HR 1180",
+   "ra": 57.296738,
+   "dec": 24.13671
+  },
+  {
+   "name": "Poerava",
+   "designation": "HD 221287",
+   "ra": 352.834742,
+   "dec": -58.209731
+  },
+  {
+   "name": "Polaris",
+   "designation": "HR 424",
+   "ra": 37.954561,
+   "dec": 89.264109
+  },
+  {
+   "name": "Polaris Australis",
+   "designation": "HR 7228",
+   "ra": 317.195164,
+   "dec": -88.956499
+  },
+  {
+   "name": "Polis",
+   "designation": "HR 6812",
+   "ra": 273.44087,
+   "dec": -21.058832
+  },
+  {
+   "name": "Pollux",
+   "designation": "HR 2990",
+   "ra": 116.328958,
+   "dec": 28.026199
+  },
+  {
+   "name": "Porrima",
+   "designation": "HR 4825",
+   "ra": 190.415181,
+   "dec": -1.449373
+  },
+  {
+   "name": "Praecipua",
+   "designation": "HR 4247",
+   "ra": 163.327937,
+   "dec": 34.214872
+  },
+  {
+   "name": "Prima Hyadum",
+   "designation": "HR 1346",
+   "ra": 64.948349,
+   "dec": 15.627643
+  },
+  {
+   "name": "Procyon",
+   "designation": "HR 2943",
+   "ra": 114.825493,
+   "dec": 5.224993
+  },
+  {
+   "name": "Propus",
+   "designation": "HR 2216",
+   "ra": 93.719405,
+   "dec": 22.506794
+  },
+  {
+   "name": "Proxima Centauri",
+   "designation": "GJ 551",
+   "ra": 217.428953,
+   "dec": -62.679484
+  },
+  {
+   "name": "Ran",
+   "designation": "HR 1084",
+   "ra": 53.232687,
+   "dec": -9.458259
+  },
+  {
+   "name": "Rana",
+   "designation": "HR 1136",
+   "ra": 55.812086,
+   "dec": -9.763392
+  },
+  {
+   "name": "Rapeto",
+   "designation": "HD 153950",
+   "ra": 256.128629,
+   "dec": -43.30977
+  },
+  {
+   "name": "Rasalas",
+   "designation": "HR 3905",
+   "ra": 148.190903,
+   "dec": 26.006953
+  },
+  {
+   "name": "Rasalgethi",
+   "designation": "HR 6406",
+   "ra": 258.66191,
+   "dec": 14.390333
+  },
+  {
+   "name": "Rasalhague",
+   "designation": "HR 6556",
+   "ra": 263.733627,
+   "dec": 12.560035
+  },
+  {
+   "name": "Rastaban",
+   "designation": "HR 6536",
+   "ra": 262.608174,
+   "dec": 52.301389
+  },
+  {
+   "name": "Regulus",
+   "designation": "HR 3982",
+   "ra": 152.092962,
+   "dec": 11.967209
+  },
+  {
+   "name": "Revati",
+   "designation": "HR 361",
+   "ra": 18.432864,
+   "dec": 7.575354
+  },
+  {
+   "name": "Rigel",
+   "designation": "HR 1713",
+   "ra": 78.634467,
+   "dec": -8.201638
+  },
+  {
+   "name": "Rigil Kentaurus",
+   "designation": "HR 5459",
+   "ra": 219.902066,
+   "dec": -60.833975
+  },
+  {
+   "name": "Rosalíadecastro",
+   "designation": "HD 149143",
+   "ra": 248.212712,
+   "dec": 2.084828
+  },
+  {
+   "name": "Rotanev",
+   "designation": "HR 7882",
+   "ra": 309.387235,
+   "dec": 14.595115
+  },
+  {
+   "name": "Ruchbah",
+   "designation": "HR 403",
+   "ra": 21.453964,
+   "dec": 60.235284
+  },
+  {
+   "name": "Rukbat",
+   "designation": "HR 7348",
+   "ra": 290.97157,
+   "dec": -40.61594
+  },
+  {
+   "name": "Sabik",
+   "designation": "HR 6378",
+   "ra": 257.594529,
+   "dec": -15.724907
+  },
+  {
+   "name": "Saclateni",
+   "designation": "HR 1612",
+   "ra": 75.619531,
+   "dec": 41.075839
+  },
+  {
+   "name": "Sadachbia",
+   "designation": "HR 8518",
+   "ra": 335.414064,
+   "dec": -1.387334
+  },
+  {
+   "name": "Sadalbari",
+   "designation": "HR 8684",
+   "ra": 342.500809,
+   "dec": 24.601577
+  },
+  {
+   "name": "Sadalmelik",
+   "designation": "HR 8414",
+   "ra": 331.445983,
+   "dec": -0.319849
+  },
+  {
+   "name": "Sadalsuud",
+   "designation": "HR 8232",
+   "ra": 322.889715,
+   "dec": -5.571176
+  },
+  {
+   "name": "Sadr",
+   "designation": "HR 7796",
+   "ra": 305.557091,
+   "dec": 40.256679
+  },
+  {
+   "name": "Sagarmatha",
+   "designation": "HD 100777",
+   "ra": 173.964679,
+   "dec": -4.755695
+  },
+  {
+   "name": "Saiph",
+   "designation": "HR 2004",
+   "ra": 86.93912,
+   "dec": -9.669605
+  },
+  {
+   "name": "Salm",
+   "designation": "HR 8880",
+   "ra": 350.159341,
+   "dec": 23.740336
+  },
+  {
+   "name": "Sāmaya",
+   "designation": "HD 205739",
+   "ra": 324.535016,
+   "dec": -31.737484
+  },
+  {
+   "name": "Sansuna",
+   "designation": "HAT-P-34",
+   "ra": 303.195361,
+   "dec": 18.104833
+  },
+  {
+   "name": "Sargas",
+   "designation": "HR 6553",
+   "ra": 264.329711,
+   "dec": -42.997824
+  },
+  {
+   "name": "Sarin",
+   "designation": "HR 6410",
+   "ra": 258.757963,
+   "dec": 24.839204
+  },
+  {
+   "name": "Sceptrum",
+   "designation": "HR 1481",
+   "ra": 69.545104,
+   "dec": -14.304017
+  },
+  {
+   "name": "Scheat",
+   "designation": "HR 8775",
+   "ra": 345.943572,
+   "dec": 28.082785
+  },
+  {
+   "name": "Schedar",
+   "designation": "HR 168",
+   "ra": 10.126838,
+   "dec": 56.537331
+  },
+  {
+   "name": "Secunda Hyadum",
+   "designation": "HR 1373",
+   "ra": 65.733719,
+   "dec": 17.542514
+  },
+  {
+   "name": "Segin",
+   "designation": "HR 0542",
+   "ra": 28.598857,
+   "dec": 63.670101
+  },
+  {
+   "name": "Seginus",
+   "designation": "HR 5435",
+   "ra": 218.019466,
+   "dec": 38.308251
+  },
+  {
+   "name": "Sham",
+   "designation": "HR 7479",
+   "ra": 295.024133,
+   "dec": 18.013891
+  },
+  {
+   "name": "Shama",
+   "designation": "HD 99109",
+   "ra": 171.072328,
+   "dec": -1.529073
+  },
+  {
+   "name": "Sharjah",
+   "designation": "HIP 79431",
+   "ra": 243.174084,
+   "dec": -18.875503
+  },
+  {
+   "name": "Shaula",
+   "designation": "HR 6527",
+   "ra": 263.402167,
+   "dec": -37.103824
+  },
+  {
+   "name": "Sheliak",
+   "designation": "HR 7106",
+   "ra": 282.519978,
+   "dec": 33.362668
+  },
+  {
+   "name": "Sheratan",
+   "designation": "HR 553",
+   "ra": 28.660046,
+   "dec": 20.808031
+  },
+  {
+   "name": "Sika",
+   "designation": "HD 181720",
+   "ra": 290.72077,
+   "dec": -32.919053
+  },
+  {
+   "name": "Sirius",
+   "designation": "HR 2491",
+   "ra": 101.287155,
+   "dec": -16.716116
+  },
+  {
+   "name": "Situla",
+   "designation": "HR 8610",
+   "ra": 339.439084,
+   "dec": -4.228056
+  },
+  {
+   "name": "Skat",
+   "designation": "HR 8709",
+   "ra": 343.662556,
+   "dec": -15.820827
+  },
+  {
+   "name": "Solaris",
+   "designation": "BD+14 4559",
+   "ra": 318.399959,
+   "dec": 14.689385
+  },
+  {
+   "name": "Spica",
+   "designation": "HR 5056",
+   "ra": 201.298247,
+   "dec": -11.161319
+  },
+  {
+   "name": "Sterrennacht",
+   "designation": "HAT-P-6",
+   "ra": 354.774209,
+   "dec": 42.465973
+  },
+  {
+   "name": "Stribor",
+   "designation": "HD 75898",
+   "ra": 133.461689,
+   "dec": 33.056812
+  },
+  {
+   "name": "Sualocin",
+   "designation": "HR 7906",
+   "ra": 309.90953,
+   "dec": 15.912073
+  },
+  {
+   "name": "Subra",
+   "designation": "HR 3852",
+   "ra": 145.28764,
+   "dec": 9.892308
+  },
+  {
+   "name": "Suhail",
+   "designation": "HR 3634",
+   "ra": 136.998993,
+   "dec": -43.432589
+  },
+  {
+   "name": "Sulafat",
+   "designation": "HR 7178",
+   "ra": 284.735928,
+   "dec": 32.689557
+  },
+  {
+   "name": "Syrma",
+   "designation": "HR 5338",
+   "ra": 214.003623,
+   "dec": -6.000545
+  },
+  {
+   "name": "Tabit",
+   "designation": "HR 1543",
+   "ra": 72.460045,
+   "dec": 6.961275
+  },
+  {
+   "name": "Taika",
+   "designation": "HAT-P-40",
+   "ra": 335.512865,
+   "dec": 45.457366
+  },
+  {
+   "name": "Taiyangshou",
+   "designation": "HR 4518",
+   "ra": 176.512559,
+   "dec": 47.779406
+  },
+  {
+   "name": "Taiyi",
+   "designation": "HR 4916",
+   "ra": 193.868951,
+   "dec": 65.438474
+  },
+  {
+   "name": "Talitha",
+   "designation": "HR 3569",
+   "ra": 134.80189,
+   "dec": 48.041826
+  },
+  {
+   "name": "Tangra",
+   "designation": "WASP-21",
+   "ra": 347.492723,
+   "dec": 18.396078
+  },
+  {
+   "name": "Tania Australis",
+   "designation": "HR 4069",
+   "ra": 155.58225,
+   "dec": 41.499519
+  },
+  {
+   "name": "Tania Borealis",
+   "designation": "HR 4033",
+   "ra": 154.274095,
+   "dec": 42.914356
+  },
+  {
+   "name": "Tapecue",
+   "designation": "HD 63765",
+   "ra": 116.957168,
+   "dec": -54.264144
+  },
+  {
+   "name": "Tarazed",
+   "designation": "HR 7525",
+   "ra": 296.564915,
+   "dec": 10.613262
+  },
+  {
+   "name": "Tarf",
+   "designation": "HR 3249",
+   "ra": 124.128838,
+   "dec": 9.185544
+  },
+  {
+   "name": "Taygeta",
+   "designation": "HR 1145",
+   "ra": 56.302063,
+   "dec": 24.46727
+  },
+  {
+   "name": "Tegmine",
+   "designation": "HR 3208",
+   "ra": 123.053168,
+   "dec": 17.647801
+  },
+  {
+   "name": "Tejat",
+   "designation": "HR 2286",
+   "ra": 95.740112,
+   "dec": 22.513583
+  },
+  {
+   "name": "Terebellum",
+   "designation": "HR 7597",
+   "ra": 298.959838,
+   "dec": -26.299534
+  },
+  {
+   "name": "Tevel",
+   "designation": "HAT-P-9",
+   "ra": 110.168568,
+   "dec": 37.140651
+  },
+  {
+   "name": "Theemin",
+   "designation": "HR 1464",
+   "ra": 68.88766,
+   "dec": -30.562341
+  },
+  {
+   "name": "Thuban",
+   "designation": "HR 5291",
+   "ra": 211.097291,
+   "dec": 64.375851
+  },
+  {
+   "name": "Tiaki",
+   "designation": "HR 8636",
+   "ra": 340.666876,
+   "dec": -46.884576
+  },
+  {
+   "name": "Tianguan",
+   "designation": "HR 1910",
+   "ra": 84.411189,
+   "dec": 21.142544
+  },
+  {
+   "name": "Tianyi",
+   "designation": "HR 4863",
+   "ra": 191.893099,
+   "dec": 66.790305
+  },
+  {
+   "name": "Timir",
+   "designation": "HD 148427",
+   "ra": 247.117296,
+   "dec": -13.399636
+  },
+  {
+   "name": "Tislit",
+   "designation": "WASP-161",
+   "ra": 126.337846,
+   "dec": -11.500986
+  },
+  {
+   "name": "Titawin",
+   "designation": "HR 458",
+   "ra": 24.199342,
+   "dec": 41.405457
+  },
+  {
+   "name": "Tojil",
+   "designation": "WASP-22",
+   "ra": 52.818029,
+   "dec": -23.819678
+  },
+  {
+   "name": "Toliman",
+   "designation": "HR 5460",
+   "ra": 219.896096,
+   "dec": -60.837528
+  },
+  {
+   "name": "Tonatiuh",
+   "designation": "HR 4609",
+   "ra": 181.312995,
+   "dec": 76.905735
+  },
+  {
+   "name": "Torcular",
+   "designation": "HR 510",
+   "ra": 26.348466,
+   "dec": 9.157737
+  },
+  {
+   "name": "Tuiren",
+   "designation": "HAT-P-36",
+   "ra": 188.266276,
+   "dec": 44.915333
+  },
+  {
+   "name": "Tupã",
+   "designation": "HD 108147",
+   "ra": 186.442779,
+   "dec": -64.022088
+  },
+  {
+   "name": "Tupi",
+   "designation": "HD 23079",
+   "ra": 54.929567,
+   "dec": -52.915838
+  },
+  {
+   "name": "Tureis",
+   "designation": "HR 3185",
+   "ra": 121.886037,
+   "dec": -24.304324
+  },
+  {
+   "name": "Ukdah",
+   "designation": "HR 3845",
+   "ra": 144.964008,
+   "dec": -1.14281
+  },
+  {
+   "name": "Uklun",
+   "designation": "HD 102117",
+   "ra": 176.210254,
+   "dec": -58.70371
+  },
+  {
+   "name": "Unukalhai",
+   "designation": "HR 5854",
+   "ra": 236.066976,
+   "dec": 6.425629
+  },
+  {
+   "name": "Uruk",
+   "designation": "HD 231701",
+   "ra": 293.017338,
+   "dec": 16.474289
+  },
+  {
+   "name": "Vega",
+   "designation": "HR 7001",
+   "ra": 279.234735,
+   "dec": 38.783689
+  },
+  {
+   "name": "Veritate",
+   "designation": "HR 8930",
+   "ra": 352.822556,
+   "dec": 39.236197
+  },
+  {
+   "name": "Vindemiatrix",
+   "designation": "HR 4932",
+   "ra": 195.544157,
+   "dec": 10.959149
+  },
+  {
+   "name": "Wasat",
+   "designation": "HR 2777",
+   "ra": 110.030749,
+   "dec": 21.982316
+  },
+  {
+   "name": "Wazn",
+   "designation": "HR 2040",
+   "ra": 87.739968,
+   "dec": -35.76831
+  },
+  {
+   "name": "Wezen",
+   "designation": "HR 2693",
+   "ra": 107.09785,
+   "dec": -26.3932
+  },
+  {
+   "name": "Wurren",
+   "designation": "HR 338",
+   "ra": 17.096173,
+   "dec": -55.245758
+  },
+  {
+   "name": "Xamidimura",
+   "designation": "HR 6247",
+   "ra": 252.96763,
+   "dec": -38.04738
+  },
+  {
+   "name": "Xihe",
+   "designation": "HD 173416",
+   "ra": 280.900456,
+   "dec": 36.556606
+  },
+  {
+   "name": "Xuange",
+   "designation": "HR 5351",
+   "ra": 214.095912,
+   "dec": 46.088306
+  },
+  {
+   "name": "Yed Posterior",
+   "designation": "HR 6075",
+   "ra": 244.580374,
+   "dec": -4.69251
+  },
+  {
+   "name": "Yed Prior",
+   "designation": "HR 6056",
+   "ra": 243.586411,
+   "dec": -3.694323
+  },
+  {
+   "name": "Yildun",
+   "designation": "HR 6789",
+   "ra": 263.054126,
+   "dec": 86.586462
+  },
+  {
+   "name": "Zaniah",
+   "designation": "HR 4689",
+   "ra": 184.976476,
+   "dec": -0.666793
+  },
+  {
+   "name": "Zaurak",
+   "designation": "HR 1231",
+   "ra": 59.50736,
+   "dec": -13.508516
+  },
+  {
+   "name": "Zavijava",
+   "designation": "HR 4540",
+   "ra": 177.673826,
+   "dec": 1.764717
+  },
+  {
+   "name": "Zhang",
+   "designation": "HR 3903",
+   "ra": 147.869558,
+   "dec": -14.846603
+  },
+  {
+   "name": "Zibal",
+   "designation": "HR 984",
+   "ra": 48.958436,
+   "dec": -8.819731
+  },
+  {
+   "name": "Zosma",
+   "designation": "HR 4357",
+   "ra": 168.527089,
+   "dec": 20.523718
+  },
+  {
+   "name": "Zubenelgenubi",
+   "designation": "HR 5531",
+   "ra": 222.719638,
+   "dec": -16.041777
+  },
+  {
+   "name": "Zubenelhakrabi",
+   "designation": "HR 5787",
+   "ra": 233.881578,
+   "dec": -14.789536
+  },
+  {
+   "name": "Zubeneschamali",
+   "designation": "HR 5685",
+   "ra": 229.251724,
+   "dec": -9.382914
+  }
+ ]
+}

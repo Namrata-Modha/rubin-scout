@@ -10,6 +10,8 @@ import { Target, Search, Eye, EyeOff, Moon, ExternalLink, Copy, Check } from "lu
 import ClassBadge from "../components/ClassBadge";
 import { getObservatories, getIlmtFollowup, ilmtFollowupPath } from "../lib/api";
 import { formatUTC } from "../lib/cosmos";
+import { simbadTypeLabel } from "../lib/simbad";
+import { hasRealScore, isTnsClassified, sourceKey } from "../lib/scores";
 
 // Render backend URL used in the curl command so researchers
 // can copy-paste it into their own scripts outside the browser.
@@ -57,22 +59,25 @@ function Tag({ color, label }) {
   );
 }
 
-function AlerceSearchLink() {
+function SourceLink({ href, children }) {
   return (
     <a
-      href="https://alerce.online"
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       className="underline hover:text-white/60 transition-colors"
     >
-      ALeRCE
+      {children}
     </a>
   );
 }
 
+function AlerceSearchLink() {
+  return <SourceLink href="https://alerce.online">ALeRCE</SourceLink>;
+}
+
 function tnsStatus(obj) {
-  // An API older than this page does not send tns_classified
-  if (!(obj.tns_classified ?? obj.classification)) return "not yet classified";
+  if (!isTnsClassified(obj)) return "not yet classified";
   // A TNS type outside our own class list is not in the badge, so name it here
   return obj.classification ? "classified" : `classified (${obj.sub_classification})`;
 }
@@ -107,8 +112,8 @@ function DatabaseCard({ matches, truncated, radiusArcsec }) {
         </p>
       )}
       {matches.map((obj) => {
-        const sourceKey = (obj.broker_source || "").toLowerCase();
-        const isTns = sourceKey === "tns";
+        const source = sourceKey(obj);
+        const isTns = source === "tns";
         return (
           <div
             key={obj.oid}
@@ -117,13 +122,13 @@ function DatabaseCard({ matches, truncated, radiusArcsec }) {
             <div className="flex flex-wrap items-center gap-1.5">
               <ClassBadge
                 classification={obj.classification}
-                probability={isTns ? null : obj.classification_probability}
+                probability={hasRealScore(obj) ? obj.classification_probability : null}
               />
               {/* TNS has no classifier score, only a type or none */}
               {isTns && <Tag color="gray" label={tnsStatus(obj)} />}
               <Tag
                 color="gray"
-                label={`Source: ${SOURCE_LABELS[sourceKey] ?? (obj.broker_source || "not recorded")}`}
+                label={`Source: ${SOURCE_LABELS[source] ?? (obj.broker_source || "not recorded")}`}
               />
               {obj.pre_existing && (
                 <Tag color="blue" label="first stored detection is before your date" />
@@ -209,7 +214,11 @@ function SimbadCard({ simbad, status, message, host, radiusArcsec }) {
         </div>
         <div>
           <p className="text-[10px] text-white/25 uppercase tracking-wider mb-0.5">Object type</p>
-          <p className="text-sm text-white/70">{simbad.type || "Not given by SIMBAD"}</p>
+          <p className="text-sm text-white/70">
+            {simbad.type
+              ? simbadTypeLabel(simbad.type, simbad.type_description)
+              : "Not given by SIMBAD"}
+          </p>
         </div>
         <div>
           <p className="text-[10px] text-white/25 uppercase tracking-wider mb-0.5">Separation</p>
@@ -239,6 +248,35 @@ function SimbadCard({ simbad, status, message, host, radiusArcsec }) {
   );
 }
 
+// From a stored list, not from SIMBAD, so it has its own card
+function IauStarCard({ star }) {
+  return (
+    <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-5">
+      <h3 className="text-[11px] font-medium text-white/40 uppercase tracking-wider mb-2 flex items-center gap-2">
+        <span>⭐</span>
+        IAU star name
+      </h3>
+      <p className="text-sm text-white/80">
+        {star.name}, {star.distance_arcsec.toFixed(1)} arcsec away
+      </p>
+      <p className="text-[11px] text-white/40 mt-2 leading-relaxed">
+        The nearest star in a stored list of 451 IAU star names, compared by
+        position only. This is not a SIMBAD result.
+      </p>
+    </div>
+  );
+}
+
+const MERGER_TYPES = {
+  BBH: "two black holes merging",
+  NSBH: "a black hole and a neutron star merging",
+  BNS: "two neutron stars merging",
+};
+
+function mergerLabel(code) {
+  return MERGER_TYPES[code] ? `${MERGER_TYPES[code]} (${code})` : code;
+}
+
 function GWEventRow({ ev, matched }) {
   // Set from the component masses when the event is ingested, not by a classifier
   const cls =
@@ -260,7 +298,7 @@ function GWEventRow({ ev, matched }) {
       {cls ? (
         <p className="text-[11px] text-white/30">
           Type inferred from the measured masses:{" "}
-          <span className="text-white/50">{cls[0]}</span>
+          <span className="text-white/50">{mergerLabel(cls[0])}</span>
         </p>
       ) : (
         ev.classification &&
@@ -497,7 +535,8 @@ export default function FollowUpPlanner() {
             Shows what Rubin Scout has on a sky position: objects in its own
             database, the SIMBAD cross-match, LIGO/Virgo/KAGRA events from the
             previous 30 days, and visibility from your observatory. It does not
-            recommend whether to observe.
+            recommend whether to observe. The default site is Devasthal, India,
+            home of the International Liquid Mirror Telescope (ILMT).
           </p>
         </div>
       </div>
@@ -693,6 +732,8 @@ export default function FollowUpPlanner() {
       {/* ------------------------------------------------------------------ */}
       {result && !loading && (
         <>
+          {result.iau_star && <IauStarCard star={result.iau_star} />}
+
           {/* 2×2 card grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Objects in our own database */}
@@ -787,6 +828,21 @@ export default function FollowUpPlanner() {
           </div>
         </>
       )}
+
+      <p className="text-[11px] text-white/40 leading-relaxed">
+        Sources:{" "}
+        <SourceLink href="https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt">
+          IAU Catalog of Star Names
+        </SourceLink>
+        , IAU Division C Working Group on Star Names, version 2022-04-04,
+        Creative Commons Attribution, converted to JSON.{" "}
+        <SourceLink href="https://simbad.cds.unistra.fr">SIMBAD</SourceLink>,
+        operated at CDS, Strasbourg, France:{" "}
+        <SourceLink href="https://doi.org/10.1051/aas:2000332">
+          Wenger et al. 2000, A&amp;AS 143, 9
+        </SourceLink>
+        .
+      </p>
     </div>
   );
 }

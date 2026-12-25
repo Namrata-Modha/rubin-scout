@@ -30,7 +30,7 @@ Rubin Scout is designed for students, citizen scientists, and researchers new to
 ## Features
 
 **Transient alert browser**  
-Paginated dashboard filtered by classification (SNIa, SNII, SNIbc, SLSN, TDE, KN, AGN, Blazar, QSO, CV/Nova, FRB), time window, and ML confidence threshold. Each object shows a Legacy Survey cutout, ZTF light curve, per-band photometry (g/r/i), SIMBAD association, and classification probability breakdown.
+Paginated dashboard filtered by classification (SNIa, SNII, SNIbc, SLSN, TDE, KN, AGN, Blazar, QSO, CV/Nova, FRB), time window, and minimum ALeRCE classifier score (TNS and CHIME/FRB objects have no score, so it never hides them). Each object shows a Legacy Survey cutout, ZTF light curve, per-band photometry (g/r/i), SIMBAD association, and classification probability breakdown.
 
 **Immersive all-sky view**  
 The dashboard includes a first-person 3D star field rendered with Three.js — the camera sits at the origin looking outward, surrounded by 40,000+ background stars with a tilted Milky Way band. Real astronomical events are overlaid as emoji markers positioned at their true RA/Dec coordinates: transients (💥🌟⚡✨🌀💎🕳️🔔🔥🔦), gravitational wave events (🌊), and fast radio bursts (📡). Each marker glows in its classification colour. Controls: drag to look around, scroll to fly forward/back, click any event to navigate to its detail page. The view auto-rotates slowly and pauses on interaction.
@@ -54,7 +54,7 @@ All public LIGO/Virgo/KAGRA events from GWTC (GWOSC) are ingested automatically,
 The same gap applies to the follow-up planner (`GET /api/ilmt/followup`): it lists GW events from the 30 days before the observation, but with no sky position to compare they are returned separately, in `gw_not_compared`. Events that GWOSC no longer serves are left out. Fast radio bursts are not matched against GW events, by time or by position.
 
 **Follow-up planner**  
-`GET /api/ilmt/followup` reports what was checked for a sky position and gives no verdict. `database_matches` is a cone search of Rubin Scout's own objects table, a limited selection of TNS and ALeRCE objects: ZTF is not queried, the live Fink alerts are not searched, and CHIME/FRB bursts are left out because their positions are only known to arcminutes. Only the nearest 50 are listed, and `database_matches_truncated` says when there are more. SIMBAD is searched within at least 10 arcsec (`simbad_radius_arcsec`), and `simbad_host` names the host that answered. An empty result therefore does not mean that nothing was ever detected there. An unknown `observatory_key`, or `custom` without coordinates, returns HTTP 422.
+`GET /api/ilmt/followup` reports what was checked for a sky position and gives no verdict. `database_matches` is a cone search of Rubin Scout's own objects table, a limited selection of TNS and ALeRCE objects: ZTF is not queried, the live Fink alerts are not searched, and CHIME/FRB bursts are left out because their positions are only known to arcminutes. Only the nearest 50 are listed, and `database_matches_truncated` says when there are more. SIMBAD is searched within at least 10 arcsec (`simbad_radius_arcsec`), and `simbad_host` names the host that answered. `simbad.type` is SIMBAD's own code and `simbad.type_description` its description. `iau_star` is the nearest star with an IAU name within the same radius, from a stored list and not from SIMBAD, so it also works when SIMBAD does not answer. That list covers 451 named stars, leaves out names approved after 2022-04-04, and gives J2000 positions without proper motion. An empty result therefore does not mean that nothing was ever detected there. An unknown `observatory_key`, or `custom` without coordinates, returns HTTP 422.
 
 **Observatory visibility planning**  
 `GET /api/alerts/{oid}/visibility` computes an hourly altitude curve, astronomical dark window (sun < −18°), peak altitude in darkness, moon separation, and observable flag (target > 30° for ≥1 hr in total during dark time) for any observer location. It covers one night: the one in progress at the site, otherwise the next, or the night starting on a given local date. The dark window and hours are sampled every 5 minutes. When the sun never reaches −18° there is no dark window and no peak altitude. Weather and telescope pointing limits are not considered; the ILMT, for example, only sees a narrow strip through its zenith. Built-in presets:
@@ -193,6 +193,13 @@ If you use Rubin Scout data in research, cite the upstream sources:
 - ZTF: Bellm et al. (2019), PASP, 131, 018002
 - GWTC events: per-event citations specified by the LVK collaboration at gwosc.org
 - SIMBAD: Wenger et al. (2000), A&AS, 143, 9
+
+## Credits
+
+- **IAU star names:** [IAU Catalog of Star Names](https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt), IAU Division C Working Group on Star Names, version 2022-04-04, Creative Commons Attribution, converted to JSON (`backend/app/data/iau_star_names.json`).
+- **SIMBAD:** object data and object type descriptions (`backend/app/data/simbad_object_types.json`) come from [SIMBAD](https://simbad.cds.unistra.fr), operated at CDS, Strasbourg, France: Wenger et al. 2000, A&AS 143, 9, https://doi.org/10.1051/aas:2000332
+
+Naming these sources does not mean that the IAU or CDS endorses Rubin Scout.
 
 ---
 

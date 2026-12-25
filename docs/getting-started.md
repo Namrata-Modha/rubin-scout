@@ -101,7 +101,7 @@ Use `stop.bat` to shut everything down cleanly.
 
 **Try the filters:**
 - Change time window (24h, 7d, 30d, All)
-- Adjust confidence threshold (Min conf slider)
+- Set a minimum ALeRCE classifier score (Min ALeRCE score slider; it does not affect TNS or CHIME/FRB objects)
 - Filter by classification type
 
 **Click an alert card:**
@@ -186,6 +186,6 @@ For production deployment (Vercel + Render + Supabase), see [docs/architecture.m
 - Read how GW cross-matching is planned to work, and why it is not active yet
 
 **For everyone:**
-- Try filtering alerts by type and confidence
+- Try filtering alerts by type and ALeRCE score
 - Explore light curves for different transient classes
 - Browse the GW event catalog (the counterpart search itself is waiting on skymap ingestion)

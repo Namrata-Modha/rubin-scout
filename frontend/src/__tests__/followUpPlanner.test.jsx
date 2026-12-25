@@ -102,9 +102,20 @@ describe('Follow-up planner: GW events', () => {
     await runQuery({
       gw_not_compared: [gwEvent, { ...gwEvent, superevent_id: 'GW230102', classification: {} }],
     });
-    expect(screen.getByText(/Type inferred from the measured masses/)).toHaveTextContent(/BBH$/);
+    expect(screen.getByText(/Type inferred from the measured masses/)).toHaveTextContent(
+      /two black holes merging \(BBH\)$/
+    );
     expect(screen.getByText('Type not measured')).toBeInTheDocument();
     expect(screen.queryByText(/100%|Dominant type/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['NSBH', 'a black hole and a neutron star merging (NSBH)'],
+    ['BNS', 'two neutron stars merging (BNS)'],
+    ['Other', 'Other'],
+  ])('spells out %s', async (code, label) => {
+    await runQuery({ gw_not_compared: [{ ...gwEvent, classification: { [code]: 1 } }] });
+    expect(screen.getByText(label)).toBeInTheDocument();
   });
 });
 
@@ -129,7 +140,9 @@ describe('Follow-up planner: SIMBAD', () => {
 });
 
 describe('Follow-up planner: SIMBAD match', () => {
-  const simbad = { name: '* alf Ori', type: 's*r', distance_arcsec: 0.14 };
+  const simbad = {
+    name: '* alf Ori', type: 's*r', type_description: 'Red Supergiant', distance_arcsec: 0.14,
+  };
 
   it('links to the host that answered and shows the radius searched', async () => {
     await runQuery({ simbad_status: 'match', simbad });
@@ -138,12 +151,60 @@ describe('Follow-up planner: SIMBAD match', () => {
       'https://simbad.harvard.edu/simbad/sim-id?Ident=*%20alf%20Ori'
     );
     expect(screen.getByText('Nearest object within 10″.')).toBeInTheDocument();
+    expect(screen.getByText('Red Supergiant (s*r)')).toBeInTheDocument();
+  });
+
+  it.each([null, undefined])('shows an unknown code alone (description %s)', async (none) => {
+    await runQuery({ simbad_status: 'match', simbad: { ...simbad, type_description: none } });
     expect(screen.getByText('s*r')).toBeInTheDocument();
   });
 
   it('says so when SIMBAD gives no type', async () => {
     await runQuery({ simbad_status: 'match', simbad: { ...simbad, type: null } });
     expect(screen.getByText('Not given by SIMBAD')).toBeInTheDocument();
+  });
+});
+
+describe('Follow-up planner: IAU star name', () => {
+  const iau_star = { name: 'Betelgeuse', designation: 'HR 2061', distance_arcsec: 0.18 };
+
+  it('names the star apart from SIMBAD, which stays "not checked"', async () => {
+    await runQuery({ iau_star, simbad_status: 'unavailable', simbad_message: UNAVAILABLE });
+    const star = screen.getByText('Betelgeuse, 0.2 arcsec away');
+    const heading = screen.getByRole('heading', { name: /IAU star name/ });
+    expect(heading.parentElement).toContainElement(star);
+    expect(heading.parentElement).not.toHaveTextContent(UNAVAILABLE);
+    expect(screen.getByText(UNAVAILABLE)).toBeInTheDocument();
+  });
+
+  it.each([null, undefined])('shows nothing without a star (%s)', async (none) => {
+    await runQuery({ iau_star: none });
+    expect(screen.queryByRole('heading', { name: /IAU star name/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Follow-up planner: names and sources', () => {
+  it('spells out the ILMT before using the short form', () => {
+    const { container } = render(<FollowUpPlanner />);
+    const text = container.textContent;
+    const spelledOut = text.indexOf('International Liquid Mirror Telescope (ILMT)');
+    expect(spelledOut).toBeGreaterThan(-1);
+    expect(text.indexOf('ILMT')).toBeGreaterThan(spelledOut);
+  });
+
+  it('credits the IAU list and SIMBAD, with links', () => {
+    const { container } = render(<FollowUpPlanner />);
+    expect(screen.getByRole('link', { name: 'IAU Catalog of Star Names' })).toHaveAttribute(
+      'href', 'https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt'
+    );
+    expect(screen.getByRole('link', { name: 'SIMBAD' })).toHaveAttribute(
+      'href', 'https://simbad.cds.unistra.fr'
+    );
+    expect(screen.getByRole('link', { name: /Wenger et al\. 2000/ })).toHaveAttribute(
+      'href', 'https://doi.org/10.1051/aas:2000332'
+    );
+    expect(container).toHaveTextContent(/version 2022-04-04, Creative Commons Attribution, converted to JSON/);
+    expect(container).toHaveTextContent(/operated at CDS, Strasbourg, France/);
   });
 });
 

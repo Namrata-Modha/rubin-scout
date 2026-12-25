@@ -15,9 +15,13 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, relationship
+
+from app.utils.simbad_types import simbad_type_description
 
 
 class Base(DeclarativeBase):
@@ -39,6 +43,35 @@ def tns_classified(
     if (broker_source or "").lower() != "tns":
         return None
     return bool(classification or (sub_classification and classifier_name != "lc_classifier"))
+
+
+# The only source whose classification_probability is a classifier's score.
+_SCORED_SOURCE = "alerce"
+
+
+def real_score(
+    broker_source: Optional[str], classification_probability: Optional[float]
+) -> Optional[float]:
+    """The row's classifier score, or None if what it stores is not a score.
+
+    TNS rows store 1.0 or 0.5 and CHIME/FRB rows 1.0 as placeholders. A TNS row
+    enriched by scripts/ingest_tns_cron.py can hold an ALeRCE score, but it
+    counts as having none: that score is for the ALeRCE class in
+    sub_classification, not for the TNS type, and the next TNS update puts the
+    placeholder back without changing classifier_name, so the two cannot be told
+    apart. Its ALeRCE scores are kept in classification_probabilities.
+    """
+    if (broker_source or "").lower() != _SCORED_SOURCE:
+        return None
+    return classification_probability
+
+
+def has_real_score_sql():
+    """The SQL form of ``real_score(...) is not None``. Never NULL."""
+    return and_(
+        func.lower(func.coalesce(Object.broker_source, "")) == _SCORED_SOURCE,
+        Object.classification_probability.is_not(None),
+    )
 
 
 class Object(Base):
@@ -92,6 +125,8 @@ class Object(Base):
     probabilities = relationship("ClassificationProbability", back_populates="object", cascade="all, delete-orphan")
 
     def to_dict(self):
+        # Older rows hold "unknown" where the type was never fetched.
+        simbad_type = None if self.cross_match_type == "unknown" else self.cross_match_type
         return {
             "oid": self.oid,
             "ra": self.ra,
@@ -100,17 +135,19 @@ class Object(Base):
             "last_detection": self.last_detection.isoformat() if self.last_detection else None,
             "n_detections": self.n_detections,
             "classification": self.classification,
+            # A placeholder, not a score, unless has_real_score is true.
             "classification_probability": self.classification_probability,
+            "has_real_score": (
+                real_score(self.broker_source, self.classification_probability) is not None
+            ),
             "sub_classification": self.sub_classification,
             "tns_classified": tns_classified(
                 self.broker_source, self.classification,
                 self.sub_classification, self.classifier_name,
             ),
             "cross_match_name": self.cross_match_name,
-            # Older rows hold "unknown" where the type was never fetched.
-            "cross_match_type": (
-                None if self.cross_match_type == "unknown" else self.cross_match_type
-            ),
+            "cross_match_type": simbad_type,
+            "cross_match_type_description": simbad_type_description(simbad_type),
             "host_galaxy_name": self.host_galaxy_name,
             "host_galaxy_redshift": self.host_galaxy_redshift,
             "dispersion_measure": self.dispersion_measure,

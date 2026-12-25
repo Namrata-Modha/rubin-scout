@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { ExternalLink, Eye } from "lucide-react";
 import { getClassInfo, formatTimeSince, getAlertSummary } from "../lib/cosmos";
+import { hasRealScore, isTnsClassified, sourceKey, FRB_CATALOG_STATUS } from "../lib/scores";
 
 // Helper function to generate Legacy Survey cutout URLs
 const getCutoutUrl = (ra, dec, size = 64) => {
@@ -24,7 +25,7 @@ export default function AlertTable({ alerts, loading }) {
       <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-12 text-center">
         <p className="text-2xl mb-2">🔭</p>
         <p className="text-white/40">No transients found with these filters.</p>
-        <p className="text-white/20 text-sm mt-1">Try widening the time range or lowering the confidence threshold.</p>
+        <p className="text-white/20 text-sm mt-1">Try widening the time range or lowering the minimum ALeRCE score, which only affects ALeRCE objects.</p>
       </div>
     );
   }
@@ -41,6 +42,7 @@ export default function AlertTable({ alerts, loading }) {
 function AlertCard({ alert }) {
   const info = getClassInfo(alert.classification);
   const summary = getAlertSummary(alert);
+  const source = sourceKey(alert);
 
   return (
     <Link
@@ -133,8 +135,16 @@ function AlertCard({ alert }) {
             </div>
           </div>
 
-          {/* Confidence bar */}
-          {alert.classification_probability != null && (
+          {/* Only a classifier score gets a bar; TNS and CHIME/FRB have none */}
+          {source === "tns" && (
+            <p className="mt-2.5 text-[10px] text-white/40">
+              {isTnsClassified(alert) ? "classified" : "not yet classified"}
+            </p>
+          )}
+          {source === "chimefrb" && (
+            <p className="mt-2.5 text-[10px] text-white/40">{FRB_CATALOG_STATUS}</p>
+          )}
+          {hasRealScore(alert) && (
             <div className="mt-2.5 flex items-center gap-2">
               <div className="flex-1 bg-white/[0.04] rounded-full h-1 overflow-hidden">
                 <div

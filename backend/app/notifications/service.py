@@ -10,16 +10,52 @@ import smtplib
 from datetime import datetime, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from typing import Optional
 
 import httpx
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models.models import Object, Subscription
+from app.models.models import Object, Subscription, real_score, tns_classified
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# The codes SIMBAD's guide groups as variable stars, matched exactly. Codes
+# ending in "?" are only candidates, so they are not excluded.
+# https://simbad.cds.unistra.fr/guide/otypes_desc.htx
+VARIABLE_STAR_TYPES = frozenset({
+    "V*", "bC*", "Or*", "SX*", "gD*", "dS*", "RR*", "WV*", "Ce*", "cC*", "LP*", "Mi*", "RV*",
+    "a2*", "RC*", "El*", "EB*", "BY*", "RS*", "CV*", "No*", "Ir*", "Er*", "Ro*", "Pu*",
+})
+
+
+def _score(obj: Object) -> Optional[float]:
+    return real_score(obj.broker_source, obj.classification_probability)
+
+
+def _describe(obj: Object) -> str:
+    """The class with its ALeRCE score, or what the source says instead of one."""
+    source = (obj.broker_source or "").lower()
+    if source == "tns":
+        if not tns_classified(
+            obj.broker_source, obj.classification, obj.sub_classification, obj.classifier_name
+        ):
+            return "not yet classified"
+        return f"{obj.classification or obj.sub_classification} (classified)"
+    if source == "chimefrb":
+        return f"{obj.classification} (listed in CHIME/FRB Catalog 1)"
+    label = obj.classification or "no class stored"
+    score = _score(obj)
+    return label if score is None else f"{label} ({score * 100:.0f}%)"
+
+
+def _alerce_url(obj: Object) -> Optional[str]:
+    """ALeRCE only has pages for its own objects."""
+    if (obj.broker_source or "").lower() != "alerce":
+        return None
+    return f"https://alerce.online/object/{obj.oid}"
 
 
 class NotificationService:
@@ -73,12 +109,12 @@ class NotificationService:
             if classes and obj.classification not in classes:
                 continue
 
-            # Probability filter
-            if obj.classification_probability and obj.classification_probability < min_prob:
+            # Only ALeRCE rows have a score; the others are never filtered by it
+            score = _score(obj)
+            if score is not None and score < min_prob:
                 continue
 
-            # Exclude known variables (has a SIMBAD cross-match that's a variable star)
-            if exclude_known and obj.cross_match_type and "V*" in obj.cross_match_type:
+            if exclude_known and obj.cross_match_type in VARIABLE_STAR_TYPES:
                 continue
 
             matched.append(obj)
@@ -123,15 +159,15 @@ class NotificationService:
         ]
 
         for obj in objects[:10]:  # Cap at 10 to avoid huge messages
-            prob_pct = f"{obj.classification_probability * 100:.0f}%" if obj.classification_probability else "N/A"
-            alerce_url = f"https://alerce.online/object/{obj.oid}"
+            alerce_url = _alerce_url(obj)
+            name = f"<{alerce_url}|{obj.oid}>" if alerce_url else obj.oid
 
             blocks.append({
                 "type": "section",
                 "text": {
                     "type": "mrkdwn",
                     "text": (
-                        f"*<{alerce_url}|{obj.oid}>* — {obj.classification} ({prob_pct})\n"
+                        f"*{name}* — {_describe(obj)}\n"
                         f"RA: `{obj.ra:.4f}` Dec: `{obj.dec:.4f}` | "
                         f"{obj.n_detections} detections"
                         + (f" | Near: {obj.cross_match_name}" if obj.cross_match_name else "")
@@ -170,11 +206,11 @@ class NotificationService:
             f"{len(objects)} new object(s) matched your filters.\n",
         ]
         for obj in objects[:20]:
-            prob_pct = f"{obj.classification_probability * 100:.0f}%" if obj.classification_probability else "?"
+            alerce_url = _alerce_url(obj)
             lines.append(
-                f"  {obj.oid}  {obj.classification} ({prob_pct})  "
-                f"RA={obj.ra:.4f} Dec={obj.dec:.4f}  "
-                f"https://alerce.online/object/{obj.oid}"
+                f"  {obj.oid}  {_describe(obj)}  "
+                f"RA={obj.ra:.4f} Dec={obj.dec:.4f}"
+                + (f"  {alerce_url}" if alerce_url else "")
             )
 
         lines.append("\nView all alerts on your Rubin Scout dashboard.")
@@ -203,11 +239,11 @@ class NotificationService:
                     "ra": obj.ra,
                     "dec": obj.dec,
                     "classification": obj.classification,
-                    "probability": obj.classification_probability,
+                    "probability": _score(obj),
                     "n_detections": obj.n_detections,
                     "last_detection": obj.last_detection.isoformat() if obj.last_detection else None,
                     "cross_match": obj.cross_match_name,
-                    "alerce_url": f"https://alerce.online/object/{obj.oid}",
+                    "alerce_url": _alerce_url(obj),
                 }
                 for obj in objects
             ],

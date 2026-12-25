@@ -17,6 +17,7 @@ from app.database import get_db
 from app.enrichment.crossmatch import EnrichmentService, SimbadUnavailable
 from app.main import app
 from app.models.models import Object
+from app.security import limiter
 
 # ---------------------------------------------------------------------------
 # _mjd_to_datetime
@@ -71,6 +72,7 @@ def followup(monkeypatch):
     exception to raise, a match dict, or None for "no match") and stored objects.
     Extra keyword arguments are query parameters. call.session is the mock
     database session of the last call, call.observer what visibility was asked."""
+    limiter.reset()  # this file makes more calls a minute than a visitor may
 
     async def call(gw_events=(), simbad=None, objects=(), status=200, **params):
         async def host(self, _host, _ra, _dec, radius):
@@ -117,7 +119,7 @@ async def test_no_verdict_is_returned(followup):
 
     assert set(body) == {
         "query", "database_matches", "database_matches_truncated", "simbad", "simbad_status",
-        "simbad_message", "simbad_host", "simbad_radius_arcsec",
+        "simbad_message", "simbad_host", "simbad_radius_arcsec", "iau_star",
         "gw_coincidence", "gw_not_compared", "visibility",
     }  # in particular no recommendation and no recommendation_reason
 
@@ -312,11 +314,57 @@ async def test_simbad_all_hosts_down_is_reported_as_not_checked(followup):
 
 @pytest.mark.asyncio
 async def test_simbad_match_is_reported(followup):
-    body = await followup(simbad={"name": "M31", "otype": "Galaxy", "distance_arcsec": 1.0})
+    body = await followup(simbad={"name": "M31", "otype": "G", "distance_arcsec": 1.0})
 
-    assert body["simbad"] == {"name": "M31", "type": "Galaxy", "distance_arcsec": 1.0}
+    assert body["simbad"] == {
+        "name": "M31", "type": "G", "type_description": "Galaxy", "distance_arcsec": 1.0,
+    }
     assert body["simbad_status"] == "match"
     assert body["simbad_message"] is None
+
+
+@pytest.mark.asyncio
+async def test_simbad_type_is_the_raw_code_with_a_separate_description(followup):
+    match = {"name": "* alf Ori", "otype": "s*r", "distance_arcsec": 0.14}
+    simbad = (await followup(simbad=match))["simbad"]
+    assert (simbad["type"], simbad["type_description"]) == ("s*r", "Red Supergiant")
+
+    simbad = (await followup(simbad={**match, "otype": "new"}))["simbad"]
+    assert (simbad["type"], simbad["type_description"]) == ("new", None)
+
+
+# --- IAU star names ---
+
+
+@pytest.mark.asyncio
+async def test_betelgeuse_is_named_while_simbad_stays_not_checked(followup):
+    body = await followup(simbad=SimbadUnavailable("down"), ra=88.79299, dec=7.40706)
+
+    assert body["iau_star"] == {
+        "name": "Betelgeuse", "designation": "HR 2061", "distance_arcsec": 0.18,
+    }
+    assert body["simbad"] is None
+    assert body["simbad_status"] == "unavailable"
+    assert body["simbad_message"] == UNAVAILABLE
+
+
+@pytest.mark.asyncio
+async def test_no_star_is_named_when_none_is_near(followup):
+    assert (await followup())["iau_star"] is None
+
+
+@pytest.mark.asyncio
+async def test_star_names_use_the_simbad_search_radius(followup):
+    """The radius is raised to 10 arcsec, so a star 9 arcsec away is found."""
+    position = {"ra": 88.792939, "dec": 7.407064 + 9 / 3600}
+
+    assert (await followup(radius_arcsec=5, **position))["iau_star"]["name"] == "Betelgeuse"
+    position["dec"] += 3 / 3600  # 12 arcsec away
+    assert (await followup(radius_arcsec=5, **position))["iau_star"] is None
+    assert (await followup(radius_arcsec=15, **position))["iau_star"]["name"] == "Betelgeuse"
+
+
+# --- SIMBAD, continued ---
 
 
 @pytest.mark.asyncio

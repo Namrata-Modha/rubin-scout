@@ -52,11 +52,15 @@ Think of it as the layer between "a telescope detected something" and "a human u
 
 Rubin Scout displays two types of classifications:
 
-**Spectroscopic (TNS):** When TNS reports a spectroscopic type (e.g., "SN Ia"), this is a human-verified classification from actual spectrum analysis. These have `classifier_name = "spectroscopic"`. TNS gives no classifier score: the stored `classification_probability` is a placeholder, 1.0 with a type and 0.5 without. The object page and the follow-up planner therefore show "classified" or "not yet classified" for TNS objects. The dashboard cards and the minimum-confidence filter still use the placeholder.
+**Spectroscopic (TNS):** When TNS reports a spectroscopic type (e.g., "SN Ia"), this is a human-verified classification from actual spectrum analysis. These have `classifier_name = "spectroscopic"`. TNS gives no classifier score: the stored `classification_probability` is a placeholder, 1.0 with a type and 0.5 without. The dashboard cards, the object page and the follow-up planner therefore show "classified" or "not yet classified" for TNS objects.
+
+**Catalog listing (CHIME/FRB):** fast radio bursts have no classifier score either: the stored `classification_probability` of 1.0 is a placeholder. The site says "listed in CHIME/FRB Catalog 1" instead.
 
 **Machine Learning (ALeRCE):** For objects without spectroscopic confirmation, ALeRCE provides probabilistic classifications from its light-curve classifier. The probability ranges from 0 to 1, and the full probability vector across all classes is stored and displayed.
 
-The dashboard shows both the top classification and the full probability distribution, allowing users to assess confidence and identify ambiguous cases.
+For ALeRCE objects the dashboard cards show the score of the top class and the object page lists the stored class probabilities, allowing users to assess confidence and identify ambiguous cases.
+
+**Which rows have a score:** only ALeRCE rows. In the API, `has_real_score` says so next to `classification_probability`, and cone search and gravitational wave candidate results give `probability: null` for all other rows. `min_probability` in `/api/alerts/recent`, and the dashboard's "Min ALeRCE score" slider, only filter ALeRCE rows; TNS and CHIME/FRB rows are never hidden by them. A TNS row that was later enriched from ALeRCE still counts as having no score: the ALeRCE score is for ALeRCE's class, not the TNS type, and the next TNS update overwrites it with the placeholder. Any ALeRCE probabilities stored for such an object are listed on its object page.
 
 ## Classification Taxonomy
 
@@ -159,7 +163,15 @@ For each ingested object, Rubin Scout queries SIMBAD within 5 arcseconds. This i
 - **3-5 arcseconds:** Possible association, verify visually
 - **Host galaxy matches:** Many transients occur in known galaxies; a match to a galaxy catalog entry is expected for extragalactic transients
 
-**Object type:** the SIMBAD type code is stored as given. If SIMBAD gives none, the type is left empty.
+**Object type:** the SIMBAD type code is stored as given. If SIMBAD gives none, the type is left empty. The planner and the object page show SIMBAD's description with the code beside it, for example "Red Supergiant (s*r)". A code that is not in the stored copy of SIMBAD's type table is shown alone.
+
+## IAU Star Names
+
+The follow-up planner also shows the nearest star with an IAU-approved name, if one lies within the radius searched in SIMBAD, for example "Betelgeuse, 0.2 arcsec away". It is compared by position only.
+
+- **It is not a SIMBAD result.** The names come from a list stored with Rubin Scout, so they also appear when SIMBAD does not answer. The SIMBAD card then still says "SIMBAD unavailable, not checked".
+- **The list is limited.** It covers 451 named stars and leaves out names approved after 2022-04-04. When nothing is shown, the position can still hold a star, even a named one.
+- **Positions are J2000, without proper motion.** A star that moves quickly across the sky is not found at the position where it is seen today. Barnard's Star moves about 10 arcseconds a year.
 
 ## Coordinate Systems
 
@@ -220,6 +232,15 @@ If you use Rubin Scout in published work, please cite:
 - **LIGO/Virgo/KAGRA:** Per event as specified by the LVK collaboration (see GWOSC documentation)
 - **SIMBAD:** Wenger et al. (2000), A&AS, 143, 9
 - **Astropy:** Astropy Collaboration et al. (2022), ApJ, 935, 167
+
+## Credits
+
+- **IAU star names:** [IAU Catalog of Star Names](https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt), IAU Division C Working Group on Star Names, version 2022-04-04, Creative Commons Attribution, converted to JSON (`backend/app/data/iau_star_names.json`).
+- **SIMBAD:** object data and object type descriptions (`backend/app/data/simbad_object_types.json`) come from [SIMBAD](https://simbad.cds.unistra.fr), operated at CDS, Strasbourg, France: Wenger et al. 2000, A&AS 143, 9, https://doi.org/10.1051/aas:2000332
+
+Naming these sources does not mean that the IAU or CDS endorses Rubin Scout.
+
+## Citing Rubin Scout
 
 Rubin Scout itself is open-source software (MIT License) and can be cited via its GitHub repository: https://github.com/Namrata-Modha/rubin-scout
 

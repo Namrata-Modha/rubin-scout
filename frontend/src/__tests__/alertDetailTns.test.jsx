@@ -55,6 +55,17 @@ describe('Object page', () => {
     expect(screen.queryByText('TNS status')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['Red Supergiant', /classified in SIMBAD as Red Supergiant \(s\*r\)$/],
+    [null, /classified in SIMBAD as s\*r$/],
+  ])('shows the SIMBAD type code with its description %s', async (description, text) => {
+    await show({
+      cross_match_name: 'Betelgeuse', cross_match_type: 's*r',
+      cross_match_type_description: description,
+    });
+    expect(screen.getByText(/This object is near/)).toHaveTextContent(text);
+  });
+
   it('names a SIMBAD match that has no type', async () => {
     await show({ cross_match_name: 'M31', cross_match_type: null });
     expect(screen.getByText('M31')).toBeInTheDocument();
