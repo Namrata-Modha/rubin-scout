@@ -39,14 +39,16 @@ The dashboard includes a first-person 3D star field rendered with Three.js — t
 Rubin Scout polls the [Fink broker](https://fink-portal.org) REST API daily at 10:00 UTC
 and ingests the latest ZTF transient alerts across four classification classes. Each
 alert is stored in the `alerts_live` table with its sky position, Julian date, Fink
-classification label, classifier probability score, and full raw payload (large
-light-curve feature blobs are stripped before storage to keep the database bounded).
+classification label, classifier probability score, and the payload fields the site
+uses: 30 of the 85 Fink sends for a ZTF alert, and 31 of about 140 for a Rubin one.
+The other fields are not kept (the list is in `backend/app/utils/alert_payload.py`).
 Duplicate ingestion is prevented by a named unique constraint on `(source_id,
 external_id)`; every insert uses `ON CONFLICT DO NOTHING` so reruns are safe.
 Rows are retained indefinitely — `alerts_live` is an append-only detection log,
-so each object's classification-score history is preserved. At the current
-insert rate (~29 rows/day) the table grows roughly 26 MB/year all-in (including
-indexes); storage is bounded by stripping heavy payload blobs, not by deleting rows.
+so each object's classification-score history is preserved. Including indexes, a ZTF
+alert takes about 1.3 KB (14 MB a year at ~29 rows/day) and a Rubin alert about 0.85 KB
+(35 MB for a single 41,000-alert night). Growth is slowed by storing fewer fields, not
+by deleting rows, so it does not stop.
 
 **Gravitational wave counterpart search**  
 All public LIGO/Virgo/KAGRA events from GWTC (GWOSC) are ingested automatically, and the counterpart-search infrastructure — a PostGIS `ST_DWithin` query that finds optical transients within a skymap's credible region and persists them as candidates — is in place. However, sky-localization ingestion (parsing per-event skymaps into each event's centre and 90% area) is **not yet implemented**, so no ingested event currently carries localization. Until it lands, `POST /api/gw/events/{id}/crossmatch` returns **HTTP 422** (localization unavailable) rather than a spatially unfiltered candidate list. `GET /api/gw/events/{id}/candidates` reads any previously computed candidates.

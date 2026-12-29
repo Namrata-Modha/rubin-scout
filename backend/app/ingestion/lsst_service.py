@@ -84,7 +84,8 @@ inside FinkIngestionService, because the two are not a drop-in match:
                              magnitudes — a representation change, not a
                              rename. Not converted here (no LSST zeropoint
                              was found in the payload); flux fields are
-                             preserved as-is in raw_payload only.
+                             kept as received, in raw_payload only: r:psfFlux
+                             and r:psfFluxErr. The others are not stored.
     i:drb                 -> MISSING. Closest analogue is r:reliability
                              (+ r:reliabilityVersion), a different
                              algorithm/scale, not a renamed equivalent.
@@ -100,8 +101,11 @@ inside FinkIngestionService, because the two are not a drop-in match:
     d:cdsxmatch           -> replaced by a much richer, differently-shaped
                              set of per-catalog f:xm_* fields (Gaia DR3, Legacy
                              Survey DR8, Mangrove, SIMBAD, SPICY, TNS, VSX,
-                             3HSP, 4LAC) — not parsed individually here;
-                             preserved in raw_payload.
+                             3HSP, 4LAC) — not parsed individually here.
+                             raw_payload keeps the ones the site shows.
+
+    Stored: only the fields in app/utils/alert_payload.py (31 of about 140).
+    The rest of the alert is not kept.
 
   Volume (confirmed via GET /api/v1/statistics against real, live data)
     132 real nights on record, from 2025-10-25 (commissioning, 414 alerts)
@@ -175,6 +179,7 @@ from tenacity import (
 )
 
 from app.models.models import AlertLive, AlertSource, IngestionLog
+from app.utils.alert_payload import LSST_KEPT_KEYS, trim_payload
 
 logger = logging.getLogger(__name__)
 
@@ -869,7 +874,7 @@ class LsstFinkIngestionService:
                 classification_score=_extract_cats_score(alert),
                 jd=_mjd_to_jd(mjd) if mjd is not None else None,
                 detected_at=_mjd_to_datetime(mjd) if mjd is not None else None,
-                raw_payload=alert,
+                raw_payload=trim_payload(alert, LSST_KEPT_KEYS),
             )
             .on_conflict_do_nothing(constraint="uq_alerts_live_source_external")
         )

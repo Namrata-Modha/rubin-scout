@@ -2,9 +2,10 @@
 Fink/ZTF Live Alert Ingestion Service — Sprint 4.
 
 Polls the Fink broker REST API for the latest ZTF transient alerts across
-four classification classes, strips heavy light-curve feature blobs from
-the payload, maps fields onto AlertLive rows, and inserts them with
-ON CONFLICT DO NOTHING so reruns are always safe.
+four classification classes, maps fields onto AlertLive rows, and inserts
+them with ON CONFLICT DO NOTHING so reruns are always safe. Only the payload
+fields listed in app/utils/alert_payload.py are stored; the rest of the alert
+is not kept.
 
 One IngestionLog row is written per run.  Rows in alerts_live are retained
 indefinitely: each row is one nightly detection (keyed on candid), so the
@@ -32,6 +33,7 @@ from tenacity import (
 )
 
 from app.models.models import AlertLive, AlertSource, IngestionLog
+from app.utils.alert_payload import ZTF_KEPT_KEYS, trim_payload
 
 logger = logging.getLogger(__name__)
 
@@ -70,10 +72,6 @@ FETCH_TIMEOUT_SECONDS = 15.0
 # any outage shorter than roughly half a minute is ridden out.
 FETCH_MAX_ATTEMPTS = 3
 
-# These fields are large string blobs (~500 chars each).  Strip them before
-# storing in raw_payload JSONB to avoid unnecessary column bloat.
-_STRIP_FIELDS = frozenset({"d:lc_features_g", "d:lc_features_r"})
-
 # Stable machine key that identifies this source in alert_sources
 FINK_SOURCE_NAME = "fink_ztf"
 
@@ -106,9 +104,8 @@ def _scrub_pg_unsafe(value):
     """Recursively strip jsonb-unstorable characters from a decoded payload.
 
     Only the offending characters are removed; whatever else the field holds
-    is preserved verbatim. Dropping the field or nulling it would discard
-    information we were sent, and losing the surrounding alert -- 80+ other
-    fields -- over one mangled value is far worse than storing it truncated.
+    is preserved verbatim. Losing a whole alert over one mangled value is far
+    worse than storing that value truncated.
     """
     if isinstance(value, str):
         return _PG_UNSAFE_CHARS.sub("", value)
@@ -117,15 +114,6 @@ def _scrub_pg_unsafe(value):
     if isinstance(value, list):
         return [_scrub_pg_unsafe(v) for v in value]
     return value
-
-
-def _strip_lc_features(alert: dict) -> dict:
-    """Return a shallow copy of *alert* with lc_features_g/r removed.
-
-    Both keys are dropped whether or not they are present in the dict,
-    so callers never need to guard.
-    """
-    return {k: v for k, v in alert.items() if k not in _STRIP_FIELDS}
 
 
 def _parse_lastdate(lastdate: Optional[str]) -> Optional[datetime]:
@@ -287,9 +275,8 @@ class FinkIngestionService:
             # classification-score time series — the most valuable data we hold.
             # A previous 90-day retention DELETE here would have destroyed that
             # history on a rolling basis; it has been removed. Storage is
-            # reclaimed later by trimming raw_payload on old rows once its
-            # display keys are promoted to typed columns — never by dropping
-            # records.
+            # saved by keeping only the payload fields the site shows (see
+            # app/utils/alert_payload.py) — never by dropping records.
 
             log.objects_ingested = inserted
             log.completed_at = datetime.now(timezone.utc)
@@ -466,7 +453,7 @@ class FinkIngestionService:
         Returns:
             ``1`` if the row was inserted, ``0`` if it was a duplicate.
         """
-        stripped = _scrub_pg_unsafe(_strip_lc_features(alert))
+        payload = _scrub_pg_unsafe(trim_payload(alert, ZTF_KEPT_KEYS))
 
         stmt = (
             pg_insert(AlertLive)
@@ -485,7 +472,7 @@ class FinkIngestionService:
                 classification_score=_pick_score(alert, class_name),
                 jd=alert.get("i:jd"),
                 detected_at=_parse_lastdate(alert.get("v:lastdate")),
-                raw_payload=stripped,
+                raw_payload=payload,
             )
             .on_conflict_do_nothing(constraint="uq_alerts_live_source_external")
         )

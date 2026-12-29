@@ -352,8 +352,9 @@ class AlertLive(Base):
     CHIME tns_name, TNS internal name, …).  The composite unique constraint
     on (source_id, external_id) prevents duplicate ingestion.
 
-    ``raw_payload`` stores the full broker JSON so nothing is discarded
-    before schema design is finalised.  ``oid`` is populated once the alert
+    ``raw_payload`` holds only the broker fields the site uses, listed in
+    app/utils/alert_payload.py; the other fields are not kept. Rows stored
+    before 2026-12-29 still hold the full payload.  ``oid`` is populated once the alert
     has been cross-matched to the unified objects table.
     """
     __tablename__ = "alerts_live"
@@ -370,7 +371,7 @@ class AlertLive(Base):
     classification = Column(String, nullable=True)
     # Top classifier score (0–1); NULL when not available
     classification_score = Column(Float, nullable=True)
-    # Full raw broker payload — nothing discarded
+    # The broker fields the site uses, not the full payload (see above)
     raw_payload = Column(JSONB, nullable=True)
     # Julian date of the originating observation (NULL for push-only sources)
     jd = Column(Float, nullable=True)

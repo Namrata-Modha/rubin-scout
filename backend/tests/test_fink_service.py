@@ -5,12 +5,10 @@ The real Fink API is never contacted — httpx is fully mocked via
 pytest-httpx, and SQLAlchemy sessions are replaced with AsyncMock so
 no database is required.
 
-Three tests:
-  1. _strip_lc_features removes d:lc_features_g and d:lc_features_r
-     and leaves every other field untouched.
-  2. A mock Fink HTTP response containing one alert causes exactly one
+Which payload fields are stored is covered in test_alert_payload.py. Here:
+  1. A mock Fink HTTP response containing one alert causes exactly one
      INSERT execute call on the session.
-  3. When the session returns rowcount=0 (ON CONFLICT DO NOTHING path),
+  2. When the session returns rowcount=0 (ON CONFLICT DO NOTHING path),
      _insert_alert does not raise and returns 0.
 """
 
@@ -29,7 +27,6 @@ from app.ingestion.fink_service import (
     _parse_lastdate,
     _pick_score,
     _scrub_pg_unsafe,
-    _strip_lc_features,
 )
 from app.models.models import IngestionLog
 
@@ -59,52 +56,14 @@ SAMPLE_ALERT = {
     "d:rf_snia_vs_nonia": 0.0,
     "d:cdsxmatch": "Unknown",
     "d:tns": "",
-    # These two must be stripped before storing
+    # Large blobs, not among the fields that are stored
     "d:lc_features_g": "{18.153, 18.159, 0.183, 18.076, 0.226, 0.166}",
     "d:lc_features_r": "[]",
 }
 
 
 # --------------------------------------------------------------------------- #
-# Test 1 — _strip_lc_features                                                 #
-# --------------------------------------------------------------------------- #
-
-class TestStripLcFeatures:
-    """_strip_lc_features must remove exactly the two blob fields."""
-
-    def test_removes_lc_features_g(self):
-        result = _strip_lc_features(SAMPLE_ALERT)
-        assert "d:lc_features_g" not in result
-
-    def test_removes_lc_features_r(self):
-        result = _strip_lc_features(SAMPLE_ALERT)
-        assert "d:lc_features_r" not in result
-
-    def test_preserves_all_other_fields(self):
-        result = _strip_lc_features(SAMPLE_ALERT)
-        expected_keys = set(SAMPLE_ALERT.keys()) - {"d:lc_features_g", "d:lc_features_r"}
-        assert set(result.keys()) == expected_keys
-
-    def test_values_unchanged(self):
-        result = _strip_lc_features(SAMPLE_ALERT)
-        assert result["i:objectId"] == "ZTF26aavkpsy"
-        assert result["v:classification"] == "SN candidate"
-        assert result["d:snn_sn_vs_all"] == pytest.approx(0.4815805554)
-
-    def test_idempotent_when_fields_absent(self):
-        """Should not raise when the strip fields are already missing."""
-        alert_without_blobs = {
-            k: v for k, v in SAMPLE_ALERT.items()
-            if k not in {"d:lc_features_g", "d:lc_features_r"}
-        }
-        result = _strip_lc_features(alert_without_blobs)
-        assert "d:lc_features_g" not in result
-        assert "d:lc_features_r" not in result
-        assert set(result.keys()) == set(alert_without_blobs.keys())
-
-
-# --------------------------------------------------------------------------- #
-# Test 2 — mock Fink response → one insert attempt                            #
+# Test 1 — mock Fink response → one insert attempt                            #
 # --------------------------------------------------------------------------- #
 
 @pytest.mark.asyncio
@@ -160,7 +119,7 @@ async def test_one_alert_produces_one_insert(httpx_mock):
 
 
 # --------------------------------------------------------------------------- #
-# Test 3 — duplicate alert does not raise                                     #
+# Test 2 — duplicate alert does not raise                                     #
 # --------------------------------------------------------------------------- #
 
 @pytest.mark.asyncio
@@ -502,8 +461,8 @@ async def test_insert_alert_stores_a_scrubbed_payload():
     service = FinkIngestionService()
     alert = {
         **SAMPLE_ALERT,
-        "d:blazar_stats_m0": FINK_MANGLED_BLAZAR,
-        "d:blazar_stats_m1": FINK_MANGLED_BLAZAR,
+        "d:cdsxmatch": FINK_MANGLED_BLAZAR,        # a stored field
+        "d:blazar_stats_m0": FINK_MANGLED_BLAZAR,  # the one Fink mangled; not stored
     }
 
     captured = {}
@@ -521,7 +480,8 @@ async def test_insert_alert_stores_a_scrubbed_payload():
 
     params = captured["stmt"].compile().params
     payload = params["raw_payload"]
-    assert payload["d:blazar_stats_m0"] == "\ufffd\ufffd"
+    assert payload["d:cdsxmatch"] == "\ufffd\ufffd"
+    assert "d:blazar_stats_m0" not in payload
     assert "\x00" not in json.dumps(payload)
 
 

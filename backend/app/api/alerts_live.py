@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.models import AlertLive, AlertSource, IngestionLog
 from app.security import limiter
+from app.utils.alert_payload import is_absent_xm_string
 from app.utils.constellations import add_constellation, constellation_of
 
 router = APIRouter(prefix="/api/alerts", tags=["live-alerts"])
@@ -252,20 +253,14 @@ def _snr_explanation(snr: float | None) -> str | None:
     return "A marginal detection — treat with caution."
 
 
-# Fink writes these in place of a real cross-match value: "Fail" when its own
-# lookup did not resolve, and the string "nan" where a pandas NaN was
-# stringified upstream. Neither is information about the sky.
-_XM_ABSENT = {"", "fail", "nan"}
-
-
 def _format_xm_value(value, key: str, unit: str | None = None) -> str | None:
     """Display string for one f:xm_* value, or None when it is absent."""
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, str):
-        text = value.strip()
-        if text.lower() in _XM_ABSENT:
+        if is_absent_xm_string(value):
             return None
+        text = value.strip()
     elif isinstance(value, (int, float)):
         if value != value:  # NaN
             return None
@@ -473,6 +468,9 @@ def _extract_payload_fields(payload: dict, alert_type: str | None = None) -> dic
 
     Anything that is not an LSST alert is parsed as ZTF, preserving the
     behaviour every existing caller already depends on.
+
+    Only the fields listed in app/utils/alert_payload.py are stored, so a field
+    must be added there before it can be read here.
     """
     p = payload or {}
     if alert_type == "lsst_fink":

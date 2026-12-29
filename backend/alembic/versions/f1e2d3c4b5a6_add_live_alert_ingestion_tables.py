@@ -96,7 +96,8 @@ def upgrade() -> None:
         sa.Column("classification", sa.String(), nullable=True),
         # Top classifier probability score [0, 1]; NULL when unavailable
         sa.Column("classification_score", sa.Float(), nullable=True),
-        # Full raw broker payload — nothing discarded at ingestion time
+        # Broker payload. In full until 2026-12-29; since then only the fields
+        # listed in app/utils/alert_payload.py
         sa.Column("raw_payload", JSONB(), nullable=True),
         # Julian date of the originating observation
         sa.Column("jd", sa.Float(), nullable=True),
