@@ -233,3 +233,127 @@ async def test_a_pause_is_not_a_check_and_the_trigger_says_paused(pg, fink, run,
     assert "at or above" in response.json()["error"]
     after = (await get(pg, monkeypatch, "/api/alerts/live/status")).json()["sources"]
     assert after[0]["last_checked_at"] == before[0]["last_checked_at"]
+
+
+# --------------------------------------------------------------------------- #
+# Alerts reach Fink some time after they are observed                          #
+# --------------------------------------------------------------------------- #
+
+def add_one_alert_a_minute(fink, start, count, delay):
+    for i in range(count):
+        fink.add(start + timedelta(minutes=i, seconds=30), delay=delay)
+
+
+async def run_every_15_minutes(run, start, cycles):
+    for i in range(cycles):
+        await run(start + minutes(15 * i))
+
+
+async def test_alerts_arriving_12_minutes_late_are_all_saved_once(pg, fink, run):
+    """Fails on the code before SETTLE_DELAY, which moved past them."""
+    set_cursor(pg, T0)
+    add_one_alert_a_minute(fink, T0, 120, delay=minutes(12))
+
+    await run_every_15_minutes(run, T0 + minutes(15), cycles=13)
+
+    assert sorted(stored(pg), key=int) == [str(n) for n in range(1, 121)]
+
+
+async def test_known_limit_alerts_later_than_the_settle_delay_are_still_missed(pg, fink, run):
+    """NOT the behaviour we want: the limit that remains. An alert that reaches
+    Fink after its window was read is lost, and later runs do not find it."""
+    set_cursor(pg, T0)
+    add_one_alert_a_minute(fink, T0, 60, delay=minutes(50))
+
+    await run_every_15_minutes(run, T0 + minutes(15), cycles=8)
+    saved = len(stored(pg))
+    assert saved == 40  # those asked for 50 to 60 minutes after observation
+
+    await run_every_15_minutes(run, T0 + minutes(135), cycles=8)
+    assert len(stored(pg)) == saved
+
+
+async def test_first_runs_after_deploy_wait_without_moving_the_cursor(
+    pg, fink, run, monkeypatch
+):
+    """The old code left a cursor at about "now", newer than any settled time."""
+    cursor = T0 - minutes(1)
+    set_cursor(pg, cursor)
+    add_one_alert_a_minute(fink, T0, 15, delay=minutes(12))
+    checked = (await get(pg, monkeypatch, "/api/alerts/live/status")).json()["sources"]
+
+    await run_every_15_minutes(run, T0, cycles=3)
+
+    assert fink.requests == 0
+    assert runs(pg)[1:] == [("waiting", None)] * 3
+
+    status = await get(pg, monkeypatch, "/api/ingest/lsst/status")
+    assert status.status_code == 200
+    assert status.json()["lsst_ingestion"]["stalled"] is False
+    trigger = await get(pg, monkeypatch, "/api/ingest/lsst/trigger", method="POST")
+    assert trigger.status_code == 200
+    assert trigger.json()["status"] == "waiting"
+    after = (await get(pg, monkeypatch, "/api/alerts/live/status")).json()["sources"]
+    assert after == checked
+
+    await run(T0 + minutes(60))
+    assert runs(pg)[-1] == ("completed", T0 + minutes(15))
+    assert len(stored(pg)) == 15
+
+
+async def test_long_catch_up_takes_every_window_in_turn(pg, fink, run):
+    set_cursor(pg, T0 - minutes(300))
+    add_one_alert_a_minute(fink, T0 - minutes(300), 300, delay=minutes(12))
+
+    await run_every_15_minutes(run, T0, cycles=24)
+
+    windows = [
+        tuple(datetime.fromisoformat(v) for v in row) for row in pg.sql(
+            "SELECT query_params->>'window_start', query_params->>'window_stop' "
+            "FROM ingestion_log WHERE query_params ? 'window_stop' ORDER BY id"
+        )
+    ]
+    assert windows[0][0] == T0 - minutes(300)
+    for i, (start, stop) in enumerate(windows):
+        assert start < stop <= start + lsst_service.MAX_WINDOW_SPAN
+        assert stop <= T0 + minutes(15 * i) - lsst_service.SETTLE_DELAY
+        if i:
+            assert start == windows[i - 1][1]  # no gap, no overlap
+    assert sorted(stored(pg), key=int) == [str(n) for n in range(1, 301)]
+
+
+async def test_partial_run_retries_the_same_window_without_duplicates(pg, fink, run, monkeypatch):
+    cursor = T0 - minutes(75)
+    set_cursor(pg, cursor)
+    fink.add(cursor + minutes(1), tag=LSST_TAGS[0])
+    fink.add(cursor + minutes(2), tag=LSST_TAGS[1])
+
+    real = fink.fetch_page
+
+    async def second_tag_fails(tag, *args):
+        return None if tag == LSST_TAGS[1] else await real(tag, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fink, "fetch_page", second_tag_fails)
+        await run()
+    assert runs(pg)[-1] == ("partial", None)
+    assert stored(pg) == ["1"]
+
+    await run(T0 + minutes(15))
+    assert runs(pg)[-1] == ("completed", cursor + minutes(30))
+    assert stored(pg) == ["1", "2"]
+
+
+async def test_a_real_stall_is_still_reported(pg, fink, run, monkeypatch):
+    set_cursor(pg, T0 - minutes(75))
+    fink.failing = True
+    await run_every_15_minutes(run, T0, cycles=2)
+    assert (await get(pg, monkeypatch, "/api/ingest/lsst/status")).status_code == 200
+
+    # A waiting run in between must not reset the count.
+    pg.sql("INSERT INTO ingestion_log (source, status) VALUES ('fink_lsst', 'waiting')")
+    await run(T0 + minutes(30))
+
+    response = await get(pg, monkeypatch, "/api/ingest/lsst/status")
+    assert response.status_code == 503
+    assert response.json()["lsst_ingestion"]["stalled"] is True

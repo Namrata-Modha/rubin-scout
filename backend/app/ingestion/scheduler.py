@@ -71,11 +71,14 @@ CHIME_INGESTION_MISFIRE_GRACE_SECONDS = 24 * 3600
 # 15 minutes -- confirmed against real Fink LSST data (see
 # docs/lsst-ingestion-recovery.md): the worst known 15-minute burst carried
 # 8,342/10,000 (83%) of the per-tag/cycle cap, so this interval keeps
-# steady-state cycles comfortably clear of it. Re-checked live on
-# 2026-08-27 (six weeks after the 2026-07-14 storm evacuation): the
-# observatory is still dormant, no new nights recorded, so the burst
-# evidence behind this number is unchanged. MUST stay strictly less than
-# MAX_WINDOW_SPAN below.
+# steady-state cycles comfortably clear of it. That burst is from the night of
+# 2026-07-14; Rubin has been delivering alerts again since 2026-10-30. MUST stay
+# strictly less than MAX_WINDOW_SPAN below.
+#
+# lsst_service.SETTLE_DELAY moves each window into the past but does not change
+# its width, which in steady state is still one interval. So the assertion needs
+# no term for it, and catching up still gains MAX_WINDOW_SPAN minus one interval
+# (15 minutes) per run.
 LSST_INGESTION_INTERVAL_SECONDS = 900
 
 assert LSST_INGESTION_INTERVAL_SECONDS < MAX_WINDOW_SPAN.total_seconds(), (
@@ -396,15 +399,16 @@ async def run_lsst_ingestion():
     not inside the shared TNS/ALeRCE cycle -- see that constant's docstring
     and docs/lsst-ingestion-recovery.md for why: LSST's volume is bursty
     and an order of magnitude larger than either. A cycle that finds
-    nothing new (e.g. during the observatory's ongoing downtime) completes
-    normally via LsstFinkIngestionService.ingest's own exhausted-on-empty
-    handling -- this is not treated as an error here or by check_stall().
+    nothing new (e.g. while Rubin is not observing) completes normally via
+    LsstFinkIngestionService.ingest's own exhausted-on-empty handling -- this
+    is not treated as an error here or by check_stall(). A run can also be
+    paused, waiting, partial or failed; ingestion_log says which.
     """
     logger.info("Starting Fink/LSST (Rubin) live alert ingestion...")
     async with async_session() as session:
         try:
             count = await lsst_service.ingest(session)
-            logger.info(f"✓ Fink/LSST ingestion complete: {count} alerts inserted")
+            logger.info(f"Fink/LSST ingestion run finished: {count} alerts inserted")
         except Exception as e:
             logger.error(f"✗ Fink/LSST ingestion failed: {e}", exc_info=True)
 

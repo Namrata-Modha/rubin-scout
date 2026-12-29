@@ -575,7 +575,7 @@ async def _ingest_with_pages(monkeypatch, fetch_page):
     service = LsstFinkIngestionService()
     monkeypatch.setattr(
         service, "_get_window_start",
-        AsyncMock(return_value=datetime.now(timezone.utc) - timedelta(minutes=10)),
+        AsyncMock(return_value=datetime.now(timezone.utc) - timedelta(hours=1)),
     )
     # A mocked session cannot answer the size query.
     monkeypatch.setattr(service, "_database_size_mb", AsyncMock(return_value=100.0))
@@ -611,9 +611,10 @@ async def test_one_summary_warning_counts_the_failed_tags(failing, monkeypatch, 
 
 @pytest.mark.asyncio
 async def test_a_tag_that_fails_on_a_later_page_is_counted_as_failed(monkeypatch, caplog):
-    mjd_now = 40587 + datetime.now(timezone.utc).timestamp() / 86400
+    # Inside the window: it runs from 60 to 45 minutes ago.
+    mjd = 40587 + (datetime.now(timezone.utc).timestamp() - 50 * 60) / 86400
     first_page = [
-        {"r:midpointMjdTai": mjd_now - 0.001 - i * 1e-7} for i in range(PAGE_SIZE)
+        {"r:midpointMjdTai": mjd - i * 1e-7} for i in range(PAGE_SIZE)
     ]
 
     def pages(service):

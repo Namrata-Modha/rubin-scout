@@ -25,6 +25,7 @@ from app.ingestion.lsst_service import (
     MAX_PAGES_PER_TAG,
     MAX_WINDOW_SPAN,
     PAGE_SIZE,
+    SETTLE_DELAY,
     STALL_THRESHOLD_CYCLES,
     LsstFinkIngestionService,
     _extract_cats_score,
@@ -687,12 +688,11 @@ async def test_ingest_caps_window_span_when_far_behind(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_ingest_window_stop_is_now_when_caught_up(monkeypatch):
-    """When caught up (the last completed run was recent), window_stop_dt
-    must still resolve to "now" -- MAX_WINDOW_SPAN is a no-op in the normal
-    case, not an unconditional truncation."""
+async def test_ingest_window_stops_settle_delay_ago_when_caught_up(monkeypatch):
+    """When caught up, window_stop_dt is now - SETTLE_DELAY -- MAX_WINDOW_SPAN
+    is a no-op in the normal case, not an unconditional truncation."""
     service = _make_service()
-    recent = datetime.now(timezone.utc) - timedelta(minutes=1)
+    recent = datetime.now(timezone.utc) - SETTLE_DELAY - timedelta(minutes=1)
 
     async def fake_window_start(session):
         return recent
@@ -720,7 +720,7 @@ async def test_ingest_window_stop_is_now_when_caught_up(monkeypatch):
     assert len(seen_windows) == len(LSST_TAGS)
     for start_dt, stop_dt in seen_windows:
         assert start_dt == recent
-        assert before <= stop_dt <= after
+        assert before - SETTLE_DELAY <= stop_dt <= after - SETTLE_DELAY
 
 
 # --------------------------------------------------------------------------- #

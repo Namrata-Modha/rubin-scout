@@ -154,12 +154,21 @@ inside FinkIngestionService, because the two are not a drop-in match:
     the process. Full investigation, real cluster/volume numbers, and the
     still-open scheduler interval decision: docs/lsst-ingestion-recovery.md.
 
-  Current operational status (as of this writing)
-    The most recent night with any recorded alerts is still 2026-07-14,
-    confirmed via a live statistics check on 2026-08-04 — the observatory
-    has not resumed since the storm evacuation documented in
-    docs/lsst-ingestion-recovery.md. Not a Fink/API failure; a live run
-    while the summit is closed correctly finds zero new alerts.
+  Delay between observation and storage
+    Fink receives an alert some minutes after it was observed, but the
+    window filters on observation time. A window ending at "now" therefore
+    asked for alerts that had not arrived, then moved past them for good:
+    on one measured night more than half were lost. Every window now ends
+    SETTLE_DELAY in the past, so an alert is stored about 45 to 60 minutes
+    after it was observed, at the earliest. AN ALERT THAT REACHES FINK
+    LATER THAN SETTLE_DELAY IS STILL MISSED. Evidence and its limits:
+    docs/lsst-ingestion-recovery.md.
+
+  Current operational status (2026-12-29)
+    Rubin is delivering alerts. The summit was evacuated for a storm on
+    2026-07-14, and production stored its first LSST row on
+    2026-10-30. Alerts exist only while Rubin is observing, so a run that
+    finds none is normal.
 """
 
 import logging
@@ -227,11 +236,22 @@ DEFAULT_LOOKBACK_HOURS = 24
 # -- fixes a bug where a stalled "partial" cycle's window grew wider every
 # retry instead of staying bounded (window_stop_dt was always "now"). Also
 # protects the manual trigger route, which has no cadence of its own. MUST
-# stay strictly smaller than the LSST job's interval (see scheduler.py's
+# stay strictly larger than the LSST job's interval (see scheduler.py's
 # assertion) or normal jitter would trip this on every healthy cycle.
 # Provisional value tied to the still-open interval decision. Full
 # investigation and real burst numbers: docs/lsst-ingestion-recovery.md.
 MAX_WINDOW_SPAN = timedelta(minutes=30)
+
+# How far in the past every window ends, to give alerts time to reach Fink. The
+# window filters on observation time, so anything that arrives after its window
+# has been read is missed for good.
+#
+# 45 minutes is a cautious choice, NOT a measured maximum. In a sample of 2,824
+# alerts from one night, 4 to 6% were still missing 11 to 14 minutes after they
+# were observed; nothing older was sampled, so the longest delay is unknown.
+# Raising this only makes alerts appear later. Lowering it risks losing them.
+# Evidence: docs/lsst-ingestion-recovery.md.
+SETTLE_DELAY = timedelta(minutes=45)
 
 # Larger fetch size used ONLY by _fetch_cluster's targeted same-timestamp
 # recovery, never for normal paging (see PAGE_SIZE). Confirmed live: the
@@ -294,6 +314,15 @@ STALL_THRESHOLD_CYCLES = 3
 # settings.lsst_storage_limit_mb. Not a check of Fink, a failure or a stall. The
 # cursor stays where it was, so the first run with room again resumes from there.
 STATUS_PAUSED = "paused"
+
+# IngestionLog status of a run that did nothing because no time past the cursor
+# is SETTLE_DELAY old yet. Expected on the first runs after SETTLE_DELAY is
+# introduced or raised, because the saved cursor is then too recent.
+STATUS_WAITING = "waiting"
+
+# Runs that never asked Fink for anything. They say nothing about whether
+# ingestion is stuck, so check_stall() leaves them out.
+_NOT_ATTEMPTED = (STATUS_PAUSED, STATUS_WAITING)
 
 _DATABASE_SIZE_SQL = "SELECT pg_database_size(current_database())"
 
@@ -368,10 +397,13 @@ class LsstFinkIngestionService:
     async def ingest(self, session: AsyncSession) -> int:
         """Run one ingestion cycle across all LSST_TAGS.
 
-        The date window is [last successful run's stop, min(now, last
-        successful run's stop + MAX_WINDOW_SPAN)) — advancing a real
-        cursor, not a fixed-count fetch (see module docstring), with a
-        hard cap on how much time a single cycle's window can cover.
+        The date window is [last successful run's stop, min(now -
+        SETTLE_DELAY, last successful run's stop + MAX_WINDOW_SPAN)) —
+        advancing a real cursor, not a fixed-count fetch (see module
+        docstring), with a hard cap on how much time a single cycle's window
+        can cover. If that window is empty, because the cursor is newer than
+        now - SETTLE_DELAY, Fink is not called, the cursor stays where it is
+        and the run is logged as "waiting".
 
         All-or-nothing per cycle: if EVERY tag fully drains its window, the
         cursor advances to window_stop_dt and this run is marked
@@ -398,12 +430,15 @@ class LsstFinkIngestionService:
 
         window_start_dt = await self._get_window_start(session)
         # Capped at MAX_WINDOW_SPAN so a stalled/catching-up window can
-        # never grow unboundedly -- see MAX_WINDOW_SPAN's docstring. A
-        # no-op when caught up: min() resolves to "now" exactly as before.
+        # never grow unboundedly -- see MAX_WINDOW_SPAN's docstring. When
+        # caught up, min() resolves to now - SETTLE_DELAY.
         window_stop_dt = min(
-            datetime.now(timezone.utc),
+            datetime.now(timezone.utc) - SETTLE_DELAY,
             window_start_dt + MAX_WINDOW_SPAN,
         )
+        if window_stop_dt <= window_start_dt:
+            await self._log_waiting(session, window_start_dt)
+            return 0
 
         log = IngestionLog(
             source=LSST_SOURCE_NAME,
@@ -513,8 +548,9 @@ class LsstFinkIngestionService:
         endpoint's docstring for why the two are kept separate).
 
         If the latest run was paused for lack of storage, that is reported as
-        ``paused`` with its reason, never as a stall. Paused runs are also left
-        out of the streak below, so they neither look like a stall nor hide one.
+        ``paused`` with its reason, never as a stall. Paused and waiting runs are
+        also left out of the streak below, so they neither look like a stall nor
+        hide one.
 
         Stalled means: the last STALL_THRESHOLD_CYCLES IngestionLog rows
         for this source are all status == "partial" AND share an identical
@@ -538,7 +574,7 @@ class LsstFinkIngestionService:
             }
 
         result = await session.execute(
-            runs.where(IngestionLog.status != STATUS_PAUSED).limit(STALL_THRESHOLD_CYCLES)
+            runs.where(IngestionLog.status.not_in(_NOT_ATTEMPTED)).limit(STALL_THRESHOLD_CYCLES)
         )
         rows = result.all()
 
@@ -601,6 +637,28 @@ class LsstFinkIngestionService:
                     "storage_limit_mb": settings.lsst_storage_limit_mb,
                 },
                 status=STATUS_PAUSED,
+                error_message=reason,
+                objects_ingested=0,
+                started_at=now,
+                completed_at=now,
+            )
+        )
+        await session.commit()
+
+    async def _log_waiting(self, session: AsyncSession, cursor: datetime) -> None:
+        """Record a run that had no settled time to ask about yet."""
+        reason = (
+            f"Waiting: alerts are requested {SETTLE_DELAY.total_seconds() / 60:.0f} "
+            f"minutes after observation, and everything up to {cursor.isoformat()} has "
+            "already been requested. Nothing was fetched and the cursor did not move."
+        )
+        logger.info("LSST ingestion %s", reason[0].lower() + reason[1:])
+        now = datetime.now(timezone.utc)
+        session.add(
+            IngestionLog(
+                source=LSST_SOURCE_NAME,
+                query_params={"window_start": cursor.isoformat()},
+                status=STATUS_WAITING,
                 error_message=reason,
                 objects_ingested=0,
                 started_at=now,

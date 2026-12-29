@@ -6,7 +6,7 @@ This note documents the investigation behind three fixes to `backend/app/ingesti
 
 `ingest()`'s cursor design intends a "partial" cycle to retry an identical window next time, at bounded cost. That was broken: `window_start_dt` correctly stayed pinned to the last true `"completed"` run, but `window_stop_dt` was unconditionally `datetime.now(timezone.utc)` on every cycle. So a stalled retry's window grew wider every single cycle instead of staying fixed — the opposite of bounded-cost retry. The same gap applies to the very first run (`DEFAULT_LOOKBACK_HOURS` back) and to resuming after any long dormancy, not only to partial-retry loops.
 
-The fix: `window_stop_dt = min(now, window_start_dt + MAX_WINDOW_SPAN)`. A no-op when caught up; a hard per-cycle bound otherwise, applied uniformly to the scheduled job and to the manual trigger route (`POST /api/ingest/lsst/trigger`), which has no cadence of its own.
+The fix: `window_stop_dt = min(now, window_start_dt + MAX_WINDOW_SPAN)` (since 2026-12-29, `now - SETTLE_DELAY` instead of `now`; see below). A no-op when caught up; a hard per-cycle bound otherwise, applied uniformly to the scheduled job and to the manual trigger route (`POST /api/ingest/lsst/trigger`), which has no cadence of its own.
 
 `MAX_WINDOW_SPAN` must stay strictly larger than whatever interval the LSST job runs on (enforced by an assertion in `scheduler.py`) — otherwise ordinary scheduler jitter would trip the cap on every healthy cycle, not just genuine catch-up.
 
@@ -38,6 +38,40 @@ A cluster larger than `CLUSTER_FETCH_SIZE` — or any other cause of a sustained
 2. Making `/ping` return 503 on a stall to fix (1) creates a worse problem: `render.yaml` doesn't set `healthCheckPath` explicitly, but other settings (`DATABASE_URL`, `CORS_ORIGINS`) are marked `sync: false`, meaning they're managed in the Render dashboard, outside this repo — so whether Render's own liveness/restart check is pointed at `/api/health/ping` can't be confirmed from the codebase alone. A stuck LSST ingestion cursor is not something restarting the process fixes; if Render's restart logic is wired to this path, this design would cause pointless restarts on every stall.
 
 **Final design**: `GET /api/health/ping` stays exactly as it always was — pure liveness, always 200 if the process can respond, no DB query, no LSST awareness at all. The stall signal instead lives on its own path, `GET /api/ingest/lsst/status` (no admin key required — read-only, not sensitive), which returns **503 when genuinely stalled, 200 otherwise**. UptimeRobot can point a *second*, separate monitor at this path if genuine alerting is wanted, without any risk to whatever's watching `/ping` for liveness. This also means which UptimeRobot monitor mode (status vs. keyword) is configured no longer matters for `/ping` at all — only the new endpoint's own monitor, if one is ever added, needs to care.
+
+## Asking too early (SETTLE_DELAY)
+
+Until 2026-12-29 every window ended at the current time. The window filters on observation time (`r:midpointMjdTai`), and Fink receives an alert some minutes after it was observed. So each run asked for alerts that had not arrived yet, found the window "fully drained", moved the cursor past them and never asked again.
+
+### Evidence
+
+2,824 alerts that Fink holds now (tags `in_tns` and `extragalactic_new_candidate`, 13 windows from 2026-12-26 03:56 UTC) were compared with what production saved. It had saved 1,310 of them, 46%. By how old an alert was when it was asked for:
+
+| age when asked | saved |
+|---|---|
+| 1 to 7 min | 0% |
+| 7 to 10 min | about 55% |
+| 10 to 11 min | 87% |
+| 11 to 14 min | 94 to 96% |
+
+Over 30 days of normal 15-minute windows, nothing observed in the last 3 minutes before a request was ever saved, so this was not a one-off.
+
+In a separate sample of 800 alerts observed on 2026-12-26 before 08:00 UTC (400 `most_likely_sn`, 200 `in_tns`, 200 `extragalactic_new_candidate`), Rubin itself finished processing each alert 1.9 to 3.5 minutes after observing it (`r:timeProcessedMjdTai` minus `r:midpointMjdTai`). So most of the delay happens after that step. `r:timeProcessedMjdTai` is stored with each alert for later checks.
+
+### Limits of this evidence
+
+- It is one night and two of the five tags. `most_likely_sn`, by far the largest, was not compared.
+- Three of the 13 windows hit the 500-row cap of the comparison, so they are incomplete.
+- It shows that the delay often passes 10 minutes. **It does not show the longest delay**: at 11 to 14 minutes 4 to 6% were still missing, and nothing older was sampled.
+
+### The fix
+
+`window_stop_dt = min(now - SETTLE_DELAY, window_start_dt + MAX_WINDOW_SPAN)`, with `SETTLE_DELAY` at 45 minutes. That is a cautious choice from the sample above, not a measured maximum.
+
+- **An alert that reaches Fink more than 45 minutes after it was observed is still missed**, silently. After a pause or a catch-up the effective delay is longer, never shorter.
+- A Rubin alert now appears on the site about 45 to 60 minutes after it was observed, at the earliest.
+- When the cursor is already newer than `now - SETTLE_DELAY`, there is nothing to ask for. The run is logged as `"waiting"`, Fink is not called and the cursor does not move. This happens for up to about an hour after the change is first deployed. `check_stall()` ignores these runs, and they do not count as a check in `GET /api/alerts/live/status`.
+- Alerts missed before this fix are not recovered by it.
 
 ## Storage guard
 

@@ -26,7 +26,9 @@ from app.models.models import IngestionLog
 #                 self-healing, so not an error to the caller.
 #   paused     -- LSST did nothing because the database is near its size limit.
 #                 Reported as "paused" with the reason, never as "ok".
-OK_STATUSES = frozenset({"completed", "no_data", "partial", "paused"})
+#   waiting    -- LSST had nothing old enough to ask for yet. Also reported
+#                 as itself, never as "ok".
+OK_STATUSES = frozenset({"completed", "no_data", "partial", "paused", "waiting"})
 
 # An ingestion failure is almost always an upstream broker problem (Fink,
 # TNS, VizieR or GWOSC unreachable), not a bug in this service and not an

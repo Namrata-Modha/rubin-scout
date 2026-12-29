@@ -16,17 +16,18 @@ const SURVEY_FILTERS = [
 ];
 
 // Survey-aware empty-state copy. A genuinely empty Rubin/LSST result reads
-// as ambiguous/broken without context. Ingestion IS scheduled (every 15
-// minutes, see LSST_INGESTION_INTERVAL_SECONDS in scheduler.py) and is
-// running fine — alerts only exist while Rubin is observing, so "zero alerts"
-// is an expected upstream state, not a triggering problem. Rubin is delivering
-// alerts again after the July 2026 storm outage (docs/lsst-ingestion-recovery.md).
+// as ambiguous/broken without context. Ingestion is scheduled (every 15
+// minutes, see LSST_INGESTION_INTERVAL_SECONDS in scheduler.py) and asks only
+// for alerts observed at least 45 minutes ago (SETTLE_DELAY in lsst_service.py).
+// Alerts only exist while Rubin is observing, so "zero alerts" is usually an
+// expected upstream state. This text must not promise that nothing is wrong:
+// ingestion can also be paused or failing.
 function emptyStateCopy(selectedSurvey) {
   if (selectedSurvey === "lsst_fink") {
     return {
       title: "No Rubin/LSST alerts found.",
       detail:
-        "Nothing's broken — Rubin/LSST ingestion runs automatically every 15 minutes, and alerts appear whenever Rubin is observing, so there's nothing new to show right now. Switch to \"All surveys\" to see ZTF alerts in the meantime.",
+        "Rubin only sends alerts while it is observing, so quiet stretches are normal. This site checks every 15 minutes, and an alert appears here about 45 to 60 minutes after it was observed at the earliest. Switch to \"All surveys\" to see ZTF alerts in the meantime.",
     };
   }
   if (selectedSurvey === "ztf_fink") {
@@ -333,9 +334,9 @@ export default function LiveSky() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Live Alert Stream</h1>
           <p className="text-sm text-white/40 mt-1">
-            Real-time transient alerts from Fink's ZTF and Rubin/LSST alert streams. ZTF updates
-            daily at 10:00 UTC; Rubin/LSST alerts are ingested every 15 minutes and appear
-            whenever Rubin is observing.
+            Transient alerts from Fink's ZTF and Rubin/LSST alert streams. ZTF updates daily at
+            10:00 UTC. While Rubin is observing, its alerts are added every 15 minutes and appear
+            about 45 to 60 minutes after they were observed at the earliest.
           </p>
         </div>
         <button

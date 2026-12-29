@@ -106,8 +106,11 @@ async def trigger_lsst_ingestion(
     comparison. Real date-windowed, cursor-paginated (not a fixed-count
     fetch): LSST's confirmed nightly alert volume (up to ~745,000/night)
     would make a fixed n=100 silently drop the overwhelming majority of a
-    night's alerts. Not yet wired into the automatic scheduler — this
-    manual trigger is the only way to run it during this pass.
+    night's alerts. The scheduler runs the same thing every 15 minutes.
+
+    Alerts are requested 45 minutes after observation, so a manual run cannot
+    bring in newer ones. It reports "waiting" when there is nothing old enough
+    to ask for, and "paused" when the database is near its size limit.
     """
     from app.ingestion.lsst_service import LsstFinkIngestionService
     service = LsstFinkIngestionService()

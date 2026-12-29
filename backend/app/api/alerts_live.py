@@ -147,10 +147,13 @@ async def get_live_status(
 
     ``last_checked_at`` is the latest ``completed_at`` among ingestion_log
     rows with status ``completed`` for that source (ingestion_log.source uses
-    the same names as alert_sources.name). Partial, failed, running and
-    paused runs do not count as a check. It is what separates a quiet feed from an
+    the same names as alert_sources.name). Partial, failed, running,
+    paused and waiting runs do not count as a check. It is what separates a quiet feed from an
     ingestion that has stopped: ``last_ingested_at`` only moves when a row
     is stored.
+
+    For Rubin a check covers observations up to about 45 minutes before it ran
+    (lsst_service.SETTLE_DELAY), not up to the time shown.
 
     Lets a visitor tell a quiet stream from a broken site -- Rubin sends
     alerts only while it is observing, so days can pass with none. Sources

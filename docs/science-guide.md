@@ -12,13 +12,13 @@ How Rubin Scout processes astronomical data, what cross-matching it performs, an
 
 **What is an astronomical alert, and what is a transient?** A transient is something in the sky that appears, brightens or fades over a limited time, such as an exploding star. An alert is an automatic notice that a survey sends when it sees something change at a position in the sky. An alert is not proof of what the object is: it may be a supernova, a variable object, or even an image artifact, until further observations settle it.
 
-**What is Fink, and how do Rubin alerts reach this site?** Fink is an open, community-driven alert broker: a service that receives a survey's alerts, adds information such as classifier scores, and lets people pick out the ones they care about. Rubin sends its alerts to community brokers, and Fink is one of them. Rubin Scout asks Fink's LSST service for five curated selections of alerts every 15 minutes. Alerts only exist while Rubin is observing.
+**What is Fink, and how do Rubin alerts reach this site?** Fink is an open, community-driven alert broker: a service that receives a survey's alerts, adds information such as classifier scores, and lets people pick out the ones they care about. Rubin sends its alerts to community brokers, and Fink is one of them. Rubin Scout asks Fink's LSST service for five curated selections of alerts every 15 minutes. It asks only about observations at least 45 minutes old, so a Rubin alert appears here 45 to 60 minutes after observation at the earliest. Alerts that reach Fink later are missed. Alerts only exist while Rubin is observing.
 
 **Is Rubin Scout affiliated with the Rubin Observatory?** No. Rubin Scout is not affiliated with the Vera C. Rubin Observatory. It is an independent open-source project that uses publicly available data, including Rubin alerts passed on by the Fink broker.
 
-**What data sources does Rubin Scout use?** The IAU Transient Name Server (reported discoveries), ALeRCE (machine-learning classifications and ZTF light curves), the Fink broker (ZTF alerts daily and Rubin/LSST alerts every 15 minutes), GWOSC (gravitational wave events), SIMBAD (catalog cross-matches), the Legacy Survey (sky images) and CHIME/FRB (fast radio bursts).
+**What data sources does Rubin Scout use?** The IAU Transient Name Server (reported discoveries), ALeRCE (machine-learning classifications and ZTF light curves), the Fink broker (ZTF alerts daily, and Rubin/LSST alerts every 15 minutes with a delay of at least 45 minutes), GWOSC (gravitational wave events), SIMBAD (catalog cross-matches), the Legacy Survey (sky images) and CHIME/FRB (fast radio bursts).
 
-**What can't the site do yet?** It cannot search for optical counterparts of gravitational wave events: no skymaps are ingested yet, so that search returns HTTP 422 for every event. It is not real-time; it checks its sources on a schedule. It does not classify objects itself, and Rubin alerts have no kilonova or superluminous-supernova tag. Catalog matches are by position only.
+**What can't the site do yet?** It cannot search for optical counterparts of gravitational wave events: no skymaps are ingested yet, so that search returns HTTP 422 for every event. It is not real-time; it checks its sources on a schedule, and Rubin alerts appear about 45 to 60 minutes after observation at the earliest. It does not classify objects itself, and Rubin alerts have no kilonova or superluminous-supernova tag. Catalog matches are by position only.
 
 **How bright are supernovae, kilonovae and other transients?** Supernovae are extremely bright: one can briefly outshine its entire host galaxy before fading. Superluminous supernovae are brighter still. Kilonovae are much fainter than ordinary supernovae and fade within days. Novae are much fainter again. Quasars and other active galactic nuclei can appear far brighter than ordinary galaxies. How bright any of them looks from Earth also depends on its distance, so a powerful explosion can still look very faint.
 
@@ -120,7 +120,7 @@ This score is stored for all detections and can be used for quality filtering, t
 
 ## Rubin/LSST Alerts
 
-Rubin Observatory's alerts reach Rubin Scout through a separate Fink deployment (`lsst.fink-portal.org`). Unlike ZTF, LSST alerts carry no single classification label. Fink instead offers named "tags": curated selections of alerts. Rubin Scout pulls five of them every 15 minutes. The descriptions below are Fink's own, as served by its `/api/v1/tags` endpoint:
+Rubin Observatory's alerts reach Rubin Scout through a separate Fink deployment (`lsst.fink-portal.org`). Unlike ZTF, LSST alerts carry no single classification label. Fink instead offers named "tags": curated selections of alerts. Rubin Scout pulls five of them every 15 minutes, asking only for alerts observed at least 45 minutes earlier. The descriptions below are Fink's own, as served by its `/api/v1/tags` endpoint:
 
 | Tag | What it selects, in plain words |
 |-----|-------------------------------|
@@ -141,7 +141,7 @@ Rubin Observatory's alerts reach Rubin Scout through a separate Fink deployment 
 - **Fink LSST classifiers:** only the classifiers Fink actually ran. These are the CATS confidence, SuperNNova supernova-versus-other and early Type Ia. A CATS score is hidden when CATS did not run, and its class number is never shown.
 - **Catalog cross-match:** only the catalogs that returned a value, such as SIMBAD type, TNS name and type, Gaia, Legacy Survey, VSX and host-galaxy fields. The Mangrove angular-distance field is hidden because its unit is unconfirmed.
 
-Alerts only exist while Rubin is observing. After the July 2026 storm closure, alerts resumed on 2026-10-30 (see `lsst-ingestion-recovery.md`).
+Alerts only exist while Rubin is observing. After the July 2026 storm closure, alerts resumed on 2026-10-30 (see `lsst-ingestion-recovery.md`). Between then and late December 2026 many Rubin alerts were never stored, because they were requested before they had reached Fink. Those have not been recovered.
 
 ## SIMBAD Cross-Matching
 
