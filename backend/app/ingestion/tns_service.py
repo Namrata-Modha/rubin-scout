@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 from astropy.time import Time
-from sqlalchemy import select, text
+from sqlalchemy import and_, case, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.config import get_settings
@@ -39,6 +39,27 @@ TNS_TYPE_MAP = {
     "TDE": "TDE", "AGN": "AGN", "Nova": "CV/Nova", "CV": "Nova",
     "Kilonova": "KN", "LBV": "CV/Nova",
 }
+
+TNS_SOURCE_NAME = "tns_csv"
+
+# TNS sometimes publishes no file for a day. Whether it adds one later is not
+# known, so the scheduler keeps asking for this many days, counting yesterday.
+LOOKBACK_DAYS = 7
+
+# The least time between two requests for the same older date.
+OLDER_DATE_RETRY = timedelta(hours=6)
+
+# IngestionLog status recorded once for a date that left the lookback window
+# without a completed file. It is also what stops the warning being repeated.
+STATUS_GAVE_UP = "gave_up"
+
+# Columns a daily file must have to be read at all.
+REQUIRED_CSV_COLUMNS = {"name", "ra", "declination", "type"}
+
+
+class TNSFileError(ValueError):
+    """The downloaded file is not a TNS daily file we can read."""
+
 
 # TNS filter name to our band mapping
 TNS_FILTER_MAP = {
@@ -123,6 +144,8 @@ class TNSIngestionService:
         self.api_key = settings.tns_api_key
         self.bot_id = settings.tns_bot_id
         self.bot_name = settings.tns_bot_name
+        # Outcome of the latest ingest_from_daily_csv call, which returns only a count.
+        self.last_status = None
 
     def _get_headers(self):
         if settings.has_tns_bot:
@@ -134,21 +157,136 @@ class TNSIngestionService:
             return {}
         return {"User-Agent": ua}
 
+    async def ingest_needed_days(self, session):
+        """The scheduled TNS step: fetch only the daily files still missing.
+
+        Yesterday's file is requested on every run until one completes, then not
+        again. At most one older date without a completed run is tried per run,
+        and each older date at most once every OLDER_DATE_RETRY. All of this is
+        read from ingestion_log, so a restart changes nothing.
+        """
+        if not self._get_headers():
+            return 0
+
+        today = datetime.now(timezone.utc).date()
+        history = await self._attempts_by_date(session, today)
+        await self._report_dates_given_up(session, today, history)
+
+        count = 0
+        yesterday = today - timedelta(days=1)
+        if not history.get(yesterday, {}).get("completed"):
+            count += await self.ingest_from_daily_csv(session, yesterday)
+            if self.last_status not in ("completed", "no_data"):
+                # TNS is not answering properly. Asking it for a second file now
+                # could only make the shared cycle wait longer.
+                return count
+
+        older = self._older_date_due(today, history)
+        if older is not None:
+            logger.info(f"Checking again for the missing TNS file of {older}")
+            count += await self.ingest_from_daily_csv(session, older)
+        return count
+
+    async def _attempts_by_date(self, session, today):
+        """What ingestion_log says about each recent file date.
+
+        Reaches back twice LOOKBACK_DAYS, so that a date which left the window
+        while the service was down is still reported.
+        """
+        file_date = IngestionLog.query_params["date"].astext
+        oldest = today - timedelta(days=2 * LOOKBACK_DAYS)
+        rows = await session.execute(
+            select(
+                file_date,
+                func.max(IngestionLog.started_at),
+                func.bool_or(IngestionLog.status == "completed"),
+                func.bool_or(IngestionLog.status == STATUS_GAVE_UP),
+            )
+            .where(
+                IngestionLog.source == TNS_SOURCE_NAME,
+                file_date >= oldest.strftime("%Y%m%d"),
+            )
+            .group_by(file_date)
+        )
+        return {
+            datetime.strptime(day, "%Y%m%d").date(): {
+                "last_attempt": last, "completed": completed, "gave_up": gave_up,
+            }
+            for day, last, completed, gave_up in rows
+        }
+
+    def _older_date_due(self, today, history):
+        """The oldest date in the window that is missing and may be asked for now."""
+        now = datetime.now(timezone.utc)
+        for days_ago in range(LOOKBACK_DAYS, 1, -1):
+            day = today - timedelta(days=days_ago)
+            seen = history.get(day)
+            if seen is None:
+                return day
+            if not seen["completed"] and now - seen["last_attempt"] >= OLDER_DATE_RETRY:
+                return day
+        return None
+
+    async def _report_dates_given_up(self, session, today, history):
+        """Warn once about each date that left the window without a file."""
+        for days_ago in range(2 * LOOKBACK_DAYS, LOOKBACK_DAYS, -1):
+            day = today - timedelta(days=days_ago)
+            seen = history.get(day)
+            # A date with no row at all was never asked for: a new database, or
+            # the service was down. There is nothing true to say about its file.
+            if seen is None or seen["completed"] or seen["gave_up"]:
+                continue
+            message = (
+                f"No TNS file for {day} was stored within {LOOKBACK_DAYS} days. It will "
+                "not be requested again automatically; POST /api/ingest/tns/seed can "
+                "still fetch it."
+            )
+            logger.warning(message)
+            now = datetime.now(timezone.utc)
+            session.add(IngestionLog(
+                source=TNS_SOURCE_NAME,
+                query_params={"date": day.strftime("%Y%m%d")},
+                status=STATUS_GAVE_UP,
+                error_message=message,
+                objects_ingested=0,
+                started_at=now,
+                completed_at=now,
+            ))
+        await session.commit()
+
     async def ingest_from_daily_csv(self, session, date=None):
+        """Download and store one daily file, whatever ingestion_log says.
+
+        Yesterday's file, the default, replaces what is stored. An older file may
+        hold less than we already know, so it only adds missing objects and fills
+        empty fields.
+        """
+        self.last_status = None
         headers = self._get_headers()
         if not headers:
             return 0
 
+        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).date()
         if date is None:
-            date = datetime.now(timezone.utc) - timedelta(days=1)
+            date = yesterday
+        elif isinstance(date, datetime):
+            date = date.date()
+        fill_only = date < yesterday
 
         date_str = date.strftime("%Y%m%d")
         csv_url = f"{TNS_CSV_BASE}/tns_public_objects_{date_str}.csv.zip"
         logger.info(f"Downloading TNS daily CSV for {date_str}")
 
-        log_entry = IngestionLog(source="tns_csv", query_params={"date": date_str, "url": csv_url})
+        log_entry = IngestionLog(
+            source=TNS_SOURCE_NAME,
+            query_params={"date": date_str, "url": csv_url},
+            started_at=datetime.now(timezone.utc),
+        )
         session.add(log_entry)
-        await session.flush()
+        # Committed, not only flushed: the attempt must be on record even if the
+        # process dies here, or a restart would ask for the same file at once.
+        await session.commit()
+        log_id = log_entry.id
 
         try:
             async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
@@ -159,6 +297,7 @@ class TNSIngestionService:
                     log_entry.status = "no_data"
                     log_entry.completed_at = datetime.now(timezone.utc)
                     await session.commit()
+                    self.last_status = "no_data"
                     return 0
 
                 if response.status_code == 401:
@@ -174,22 +313,33 @@ class TNSIngestionService:
                     log_entry.error_message = f"HTTP {response.status_code}"
                     log_entry.completed_at = datetime.now(timezone.utc)
                     await session.commit()
+                    self.last_status = "auth_failed"
                     return 0
 
                 response.raise_for_status()
 
-            count = await self._process_csv_zip(session, response.content)
+            count = await self._process_csv_zip(session, response.content, fill_only)
             log_entry.objects_ingested = count
             log_entry.status = "completed"
             log_entry.completed_at = datetime.now(timezone.utc)
             await session.commit()
+            self.last_status = "completed"
             logger.info(f"TNS CSV ingestion: {count} objects from {date_str}")
             return count
 
         except Exception as e:
-            log_entry.status = "failed"
-            log_entry.error_message = str(e)[:500]
-            log_entry.completed_at = datetime.now(timezone.utc)
+            self.last_status = "failed"
+            # Roll back first. After a database error every further statement
+            # would fail too, including the one that records the failure.
+            await session.rollback()
+            await session.execute(
+                update(IngestionLog).where(IngestionLog.id == log_id).values(
+                    status="failed",
+                    error_message=(str(e) or type(e).__name__)[:500],
+                    objects_ingested=0,
+                    completed_at=datetime.now(timezone.utc),
+                )
+            )
             await session.commit()
             # Log the exception TYPE alongside the message: every httpx
             # timeout and connection error stringifies to the empty string,
@@ -201,7 +351,7 @@ class TNSIngestionService:
             )
             return 0
 
-    async def _process_csv_zip(self, session, zip_bytes):
+    async def _process_csv_zip(self, session, zip_bytes, fill_only=False):
         """
         Parse TNS CSV zip. TNS CSV format:
           Line 1: date range (e.g. "2026-04-05 00:00:00 - 23:59:59")
@@ -209,13 +359,15 @@ class TNSIngestionService:
           Line 3+: data rows
 
         We scan for the header line containing "objid" and skip everything before it.
+        A file with no usable header raises TNSFileError, so the run is recorded as
+        failed and the date is asked for again.
         """
         count = 0
         with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-            for name in zf.namelist():
-                if not name.endswith(".csv"):
-                    continue
-
+            names = [name for name in zf.namelist() if name.endswith(".csv")]
+            if not names:
+                raise TNSFileError("The TNS zip contains no CSV file")
+            for name in names:
                 raw = zf.read(name).decode("utf-8", errors="replace")
                 lines = raw.splitlines(keepends=True)
 
@@ -227,19 +379,22 @@ class TNSIngestionService:
                         break
 
                 if header_idx is None:
-                    logger.warning(f"No header row with 'objid' found in {name}")
-                    if lines:
-                        logger.debug(f"First line of {name}: {lines[0][:200]}")
-                    continue
+                    first = lines[0].strip()[:200] if lines else "(empty file)"
+                    raise TNSFileError(
+                        f"No header row with 'objid' found in {name}. First line: {first}"
+                    )
 
                 # Reconstruct CSV from header line onward
                 csv_text = "".join(lines[header_idx:])
                 reader = csv.DictReader(io.StringIO(csv_text))
 
                 logger.info(f"CSV columns: {reader.fieldnames}")
+                missing = REQUIRED_CSV_COLUMNS - set(reader.fieldnames or [])
+                if missing:
+                    raise TNSFileError(f"{name} has no column {', '.join(sorted(missing))}")
 
                 for row in reader:
-                    ingested = await self._upsert_tns_object(session, row)
+                    ingested = await self._upsert_tns_object(session, row, fill_only)
                     if ingested:
                         count += 1
                     if count % 50 == 0 and count > 0:
@@ -248,7 +403,8 @@ class TNSIngestionService:
         await session.flush()
         return count
 
-    async def _upsert_tns_object(self, session, row):
+    async def _upsert_tns_object(self, session, row, fill_only=False):
+        """Store one CSV row. With fill_only, never replace a stored value."""
         prefix = _clean(row.get("name_prefix"))
         name = _clean(row.get("name"))
         if not name:
@@ -286,17 +442,26 @@ class TNSIngestionService:
             broker_source="tns",
             alert_url=f"https://www.wis-tns.org/object/{name}",
             host_galaxy_redshift=redshift,
-        ).on_conflict_do_update(
-            index_elements=["oid"],
-            set_={
-                "classification": classification or Object.classification,
-                "classification_probability": confidence,
-                "sub_classification": tns_type if tns_type else Object.sub_classification,
-                "classifier_name": "spectroscopic" if classification else Object.classifier_name,
-                "host_galaxy_redshift": redshift if redshift else Object.host_galaxy_redshift,
-                "updated_at": datetime.now(timezone.utc),
-            },
         )
+        if fill_only:
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["oid"], **self._fill_empty_fields(stmt.excluded)
+            )
+        else:
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["oid"],
+                set_={
+                    "classification": classification or Object.classification,
+                    # Belongs to the classification, so it only changes with it.
+                    "classification_probability": (
+                        confidence if classification else Object.classification_probability
+                    ),
+                    "sub_classification": tns_type if tns_type else Object.sub_classification,
+                    "classifier_name": "spectroscopic" if classification else Object.classifier_name,
+                    "host_galaxy_redshift": redshift if redshift else Object.host_galaxy_redshift,
+                    "updated_at": datetime.now(timezone.utc),
+                },
+            )
         await session.execute(stmt)
 
         await session.execute(
@@ -307,6 +472,37 @@ class TNSIngestionService:
             {"ra": ra, "dec": dec, "oid": oid},
         )
         return True
+
+    @staticmethod
+    def _fill_empty_fields(new):
+        """ON CONFLICT arguments that only fill what the stored row lacks.
+
+        The type, its confidence and the classifier name describe one
+        classification, so they are filled together or not at all. A row that
+        gains nothing is not touched, so its updated_at does not move.
+        """
+        untyped = and_(Object.classification.is_(None), Object.sub_classification.is_(None))
+        fill_type = and_(untyped, new.sub_classification.is_not(None))
+        fill_redshift = and_(
+            Object.host_galaxy_redshift.is_(None), new.host_galaxy_redshift.is_not(None)
+        )
+
+        def typed(name):
+            return case((fill_type, new[name]), else_=getattr(Object, name))
+
+        return {
+            "set_": {
+                **{name: typed(name) for name in (
+                    "classification", "classification_probability",
+                    "sub_classification", "classifier_name",
+                )},
+                "host_galaxy_redshift": func.coalesce(
+                    Object.host_galaxy_redshift, new.host_galaxy_redshift
+                ),
+                "updated_at": datetime.now(timezone.utc),
+            },
+            "where": or_(fill_type, fill_redshift),
+        }
 
     async def search_recent(self, session, days_back=7, classified_only=False):
         if not settings.has_tns_bot:
@@ -482,7 +678,10 @@ class TNSIngestionService:
             host_galaxy_name=detail.get("hostname") or None, host_galaxy_redshift=redshift,
         ).on_conflict_do_update(
             index_elements=["oid"],
-            set_={"classification": classification or Object.classification, "classification_probability": confidence,
+            set_={"classification": classification or Object.classification,
+                   "classification_probability": (
+                       confidence if classification else Object.classification_probability
+                   ),
                    "sub_classification": tns_type if tns_type else Object.sub_classification,
                    "updated_at": datetime.now(timezone.utc)},
         )
@@ -495,6 +694,8 @@ class TNSIngestionService:
     async def seed_recent_days(self, session, days=7):
         """
         Seed objects from TNS CSV, then fetch photometry for each via API.
+
+        Downloads every day in the range, whatever ingestion_log says about it.
         """
         if not self._get_headers():
             logger.error("Cannot seed TNS: set TNS_USER_ID + TNS_USER_NAME in .env")

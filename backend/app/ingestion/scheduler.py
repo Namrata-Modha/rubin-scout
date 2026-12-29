@@ -112,9 +112,11 @@ async def run_ingestion_cycle():
 
     async with async_session() as session:
         try:
-            # PRIMARY SOURCE: Pull new discoveries from TNS
+            # PRIMARY SOURCE: Pull new discoveries from TNS. Most cycles download
+            # nothing: yesterday's file is fetched once, and at most one missing
+            # older file is asked for per cycle.
             logger.info("Fetching new objects from TNS...")
-            tns_count = await tns_service.ingest_from_daily_csv(session)
+            tns_count = await tns_service.ingest_needed_days(session)
             logger.info(f"✓ Ingested {tns_count} objects from TNS")
 
             # NOTE: CHIME/FRB is deliberately NOT ingested here. Catalog 1 is a

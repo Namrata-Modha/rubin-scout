@@ -57,9 +57,9 @@ def real_score(
     TNS rows store 1.0 or 0.5 and CHIME/FRB rows 1.0 as placeholders. A TNS row
     enriched by scripts/ingest_tns_cron.py can hold an ALeRCE score, but it
     counts as having none: that score is for the ALeRCE class in
-    sub_classification, not for the TNS type, and the next TNS update puts the
-    placeholder back without changing classifier_name, so the two cannot be told
-    apart. Its ALeRCE scores are kept in classification_probabilities.
+    sub_classification, not for the TNS type, and TNS updates used to put the
+    placeholder back without changing classifier_name, so in stored rows the two
+    cannot be told apart. Its ALeRCE scores are kept in classification_probabilities.
     """
     if (broker_source or "").lower() != _SCORED_SOURCE:
         return None

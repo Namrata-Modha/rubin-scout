@@ -60,7 +60,7 @@ Rubin Scout is a downstream alert processing tool that ingests transient discove
 
 **Primary Source: TNS Daily CSV**
 
-Every 15 minutes, the ingestion scheduler runs one shared cycle: TNS, then ALeRCE, then SIMBAD. The cycle fetches the previous day's TNS CSV file (updated daily at midnight UTC). TNS provides spectroscopically confirmed transient discoveries with precise sky coordinates, discovery dates, redshifts, and human-verified classifications.
+Every 15 minutes, the ingestion scheduler runs one shared cycle: TNS, then ALeRCE, then SIMBAD. The TNS step fetches the previous day's TNS CSV file once: it asks every cycle until a file is stored, then not again. The other 6 days of the past week are checked too, because TNS sometimes publishes no file for a day. At most one of those older dates is tried per cycle, and each at most once every 6 hours. Whether TNS ever publishes a missing file later is not known. A date still missing after 7 days gets one `gave_up` row in `ingestion_log` and one warning, and is not requested again automatically; `POST /api/ingest/tns/seed` can still fetch it. An older file only adds missing objects and fills empty fields, so it never replaces newer values. Once a file is stored it is not downloaded again, so a correction that TNS makes to the same file afterwards is not picked up. TNS provides spectroscopically confirmed transient discoveries with precise sky coordinates, discovery dates, redshifts, and human-verified classifications.
 
 **Enrichment Layer 1: ALeRCE ML Classifications**
 

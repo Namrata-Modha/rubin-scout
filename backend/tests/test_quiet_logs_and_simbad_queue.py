@@ -250,7 +250,7 @@ def cycle(monkeypatch, clock):
     factory.return_value.__aexit__ = AsyncMock(return_value=False)
     monkeypatch.setattr(sched, "async_session", factory)
     monkeypatch.setattr(sched, "enrichment_service", service)
-    monkeypatch.setattr(sched.tns_service, "ingest_from_daily_csv", AsyncMock(return_value=0))
+    monkeypatch.setattr(sched.tns_service, "ingest_needed_days", AsyncMock(return_value=0))
     monkeypatch.setattr(sched.alerce_service, "ingest_recent", AsyncMock(return_value=0))
     return service, session
 

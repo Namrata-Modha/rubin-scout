@@ -49,7 +49,8 @@ async def ingest_tns_daily(
 ):
     """
     Pull yesterday's TNS daily CSV (most recent complete file).
-    This is what the scheduled ingestion runs automatically.
+    Always downloads it, unlike the scheduled run, which skips a file that is
+    already stored.
     """
     before = await latest_run_id(db, "tns_csv")
     count = await tns_service.ingest_from_daily_csv(db)
