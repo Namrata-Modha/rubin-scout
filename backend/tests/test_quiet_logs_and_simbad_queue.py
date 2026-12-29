@@ -577,6 +577,8 @@ async def _ingest_with_pages(monkeypatch, fetch_page):
         service, "_get_window_start",
         AsyncMock(return_value=datetime.now(timezone.utc) - timedelta(minutes=10)),
     )
+    # A mocked session cannot answer the size query.
+    monkeypatch.setattr(service, "_database_size_mb", AsyncMock(return_value=100.0))
     monkeypatch.setattr(service, "_ensure_source", AsyncMock(return_value=7))
     monkeypatch.setattr(service, "_insert_alert", AsyncMock(return_value=1))
     monkeypatch.setattr(service, "_fetch_page", fetch_page(service))

@@ -129,6 +129,10 @@ async def lsst_ingestion_status(
     genuinely stalled (see LsstFinkIngestionService.check_stall), 200
     otherwise, so a monitor pointed specifically at this path can alert on
     it without any risk to a liveness check pointed at /api/health/ping.
+
+    When ingestion is paused because the database is near its size limit, the
+    body has ``"paused": true`` and ``pause_reason``. That is a 200, because it
+    is a deliberate stop and not a stall. It does not clear by itself.
     No admin key required -- read-only, not sensitive. Why:
     docs/lsst-ingestion-recovery.md.
     """

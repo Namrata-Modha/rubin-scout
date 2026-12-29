@@ -59,6 +59,15 @@ SAMPLE_LSST_ALERT = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _database_has_room(monkeypatch):
+    """Mocked sessions cannot answer the size query. The storage guard itself is
+    tested on a real Postgres in test_lsst_ingest_db.py."""
+    async def size(self, session):
+        return 100.0
+    monkeypatch.setattr(LsstFinkIngestionService, "_database_size_mb", size)
+
+
 def _make_service():
     return LsstFinkIngestionService()
 

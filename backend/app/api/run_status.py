@@ -18,13 +18,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.models import IngestionLog
 
-# Statuses that mean "the run did what it could; no operator action implied".
+# Statuses that are not an upstream failure, so not a 502.
 #   completed  -- worked
 #   no_data    -- worked, upstream had nothing (TNS on a quiet day)
 #   partial    -- LSST drained some of its window; the cursor deliberately
 #                 does not advance and the next cycle retries. Expected and
 #                 self-healing, so not an error to the caller.
-OK_STATUSES = frozenset({"completed", "no_data", "partial"})
+#   paused     -- LSST did nothing because the database is near its size limit.
+#                 Reported as "paused" with the reason, never as "ok".
+OK_STATUSES = frozenset({"completed", "no_data", "partial", "paused"})
 
 # An ingestion failure is almost always an upstream broker problem (Fink,
 # TNS, VizieR or GWOSC unreachable), not a bug in this service and not an

@@ -168,7 +168,7 @@ from typing import Optional
 
 import httpx
 from astropy.time import Time
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from tenacity import (
@@ -178,10 +178,12 @@ from tenacity import (
     wait_exponential,
 )
 
+from app.config import get_settings
 from app.models.models import AlertLive, AlertSource, IngestionLog
 from app.utils.alert_payload import LSST_KEPT_KEYS, trim_payload
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 # --------------------------------------------------------------------------- #
 # Constants                                                                    #
@@ -288,6 +290,13 @@ def _is_transient_failure(exc: BaseException) -> bool:
 # across repeated failures -- see docs/lsst-ingestion-recovery.md.
 STALL_THRESHOLD_CYCLES = 3
 
+# IngestionLog status of a run that did nothing because the database had reached
+# settings.lsst_storage_limit_mb. Not a check of Fink, a failure or a stall. The
+# cursor stays where it was, so the first run with room again resumes from there.
+STATUS_PAUSED = "paused"
+
+_DATABASE_SIZE_SQL = "SELECT pg_database_size(current_database())"
+
 # Stable machine key that identifies this source in alert_sources — distinct
 # from "fink_ztf" so ZTF and LSST alerts remain distinguishable in
 # alerts_live via source_id, the same mechanism that already keeps CHIME/FRB
@@ -376,9 +385,17 @@ class LsstFinkIngestionService:
         deleted, matching the retention philosophy already established for
         ZTF alerts.
 
+        Nothing is fetched or stored while the database is at or above
+        settings.lsst_storage_limit_mb; the run is logged as "paused".
+
         Returns:
             Number of rows **actually inserted** (duplicate skips excluded).
         """
+        size_mb = await self._database_size_mb(session)
+        if size_mb is not None and size_mb >= settings.lsst_storage_limit_mb:
+            await self._log_paused(session, size_mb)
+            return 0
+
         window_start_dt = await self._get_window_start(session)
         # Capped at MAX_WINDOW_SPAN so a stalled/catching-up window can
         # never grow unboundedly -- see MAX_WINDOW_SPAN's docstring. A
@@ -495,6 +512,10 @@ class LsstFinkIngestionService:
         GET /api/health/ping, which stays pure process liveness (see that
         endpoint's docstring for why the two are kept separate).
 
+        If the latest run was paused for lack of storage, that is reported as
+        ``paused`` with its reason, never as a stall. Paused runs are also left
+        out of the streak below, so they neither look like a stall nor hide one.
+
         Stalled means: the last STALL_THRESHOLD_CYCLES IngestionLog rows
         for this source are all status == "partial" AND share an identical
         window_start (see MAX_WINDOW_SPAN's docstring for why this is only
@@ -502,19 +523,32 @@ class LsstFinkIngestionService:
         the ingestion hot path -- ingestion_log is a small table, so this
         is a cheap read.
         """
-        result = await session.execute(
-            select(IngestionLog.status, IngestionLog.query_params)
+        runs = (
+            select(IngestionLog.status, IngestionLog.query_params, IngestionLog.error_message)
             .where(IngestionLog.source == LSST_SOURCE_NAME)
             .order_by(IngestionLog.id.desc())
-            .limit(STALL_THRESHOLD_CYCLES)
+        )
+        latest = (await session.execute(runs.limit(1))).all()
+        if latest and latest[0].status == STATUS_PAUSED:
+            return {
+                "stalled": False,
+                "consecutive_partial_cycles": 0,
+                "paused": True,
+                "pause_reason": latest[0].error_message,
+            }
+
+        result = await session.execute(
+            runs.where(IngestionLog.status != STATUS_PAUSED).limit(STALL_THRESHOLD_CYCLES)
         )
         rows = result.all()
 
         if len(rows) < STALL_THRESHOLD_CYCLES:
-            return {"stalled": False, "consecutive_partial_cycles": len(rows)}
+            return {
+                "stalled": False, "consecutive_partial_cycles": len(rows), "paused": False,
+            }
 
         if not all(r.status == "partial" for r in rows):
-            return {"stalled": False, "consecutive_partial_cycles": 0}
+            return {"stalled": False, "consecutive_partial_cycles": 0, "paused": False}
 
         window_starts = {
             (r.query_params or {}).get("window_start") for r in rows
@@ -524,13 +558,56 @@ class LsstFinkIngestionService:
                 "stalled": True,
                 "consecutive_partial_cycles": len(rows),
                 "stuck_window_start": window_starts.pop(),
+                "paused": False,
             }
 
-        return {"stalled": False, "consecutive_partial_cycles": 0}
+        return {"stalled": False, "consecutive_partial_cycles": 0, "paused": False}
 
     # ----------------------------------------------------------------------- #
     # Internal helpers                                                          #
     # ----------------------------------------------------------------------- #
+
+    async def _database_size_mb(self, session: AsyncSession) -> Optional[float]:
+        """Size of this database in MiB, or None if it could not be read.
+
+        None lets the run go ahead: a broken check must not stop ingestion.
+        """
+        try:
+            size = (await session.execute(text(_DATABASE_SIZE_SQL))).scalar_one()
+            return size / (1024 * 1024)
+        except Exception as exc:
+            logger.warning(
+                "Could not read the database size (%s: %s); running LSST ingestion "
+                "without the storage check", type(exc).__name__, exc,
+            )
+            # The failed statement aborted the transaction; nothing is pending.
+            await session.rollback()
+            return None
+
+    async def _log_paused(self, session: AsyncSession, size_mb: float) -> None:
+        """Record a run that was skipped because the database is too full."""
+        reason = (
+            f"Paused: the database is {size_mb:.1f} MB, at or above the "
+            f"{settings.lsst_storage_limit_mb} MB limit (LSST_STORAGE_LIMIT_MB). "
+            "Nothing was fetched and the cursor did not move."
+        )
+        logger.warning("LSST ingestion %s", reason[0].lower() + reason[1:])
+        now = datetime.now(timezone.utc)
+        session.add(
+            IngestionLog(
+                source=LSST_SOURCE_NAME,
+                query_params={
+                    "database_size_mb": round(size_mb, 1),
+                    "storage_limit_mb": settings.lsst_storage_limit_mb,
+                },
+                status=STATUS_PAUSED,
+                error_message=reason,
+                objects_ingested=0,
+                started_at=now,
+                completed_at=now,
+            )
+        )
+        await session.commit()
 
     async def _get_window_start(self, session: AsyncSession) -> datetime:
         """Resume from the furthest cursor a completed run has reached.

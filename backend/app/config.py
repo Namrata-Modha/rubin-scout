@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     ingestion_lookback_days: int = 30
     min_classification_probability: float = 0.5
 
+    # Rubin ingestion pauses while the database is at or above this size, so one
+    # busy night cannot fill the 500 MB Supabase free plan and take the whole site
+    # down. Counted in MiB, as Supabase does. Supabase adds up every database on
+    # the server and this measures only ours, so its figure is slightly higher.
+    lsst_storage_limit_mb: int = 420
+
     # SIMBAD TAP host for the cross-match step and the planner:
     # simbad.cds.unistra.fr or simbad.harvard.edu; whichever is NOT chosen
     # here is the fallback when the chosen one stops answering.

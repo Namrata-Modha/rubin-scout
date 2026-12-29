@@ -39,6 +39,18 @@ A cluster larger than `CLUSTER_FETCH_SIZE` — or any other cause of a sustained
 
 **Final design**: `GET /api/health/ping` stays exactly as it always was — pure liveness, always 200 if the process can respond, no DB query, no LSST awareness at all. The stall signal instead lives on its own path, `GET /api/ingest/lsst/status` (no admin key required — read-only, not sensitive), which returns **503 when genuinely stalled, 200 otherwise**. UptimeRobot can point a *second*, separate monitor at this path if genuine alerting is wanted, without any risk to whatever's watching `/ping` for liveness. This also means which UptimeRobot monitor mode (status vs. keyword) is configured no longer matters for `/ping` at all — only the new endpoint's own monitor, if one is ever added, needs to care.
 
+## Storage guard
+
+The database has a hard 500 MB limit (Supabase free plan) and was 203 MB on 2026-12-29. A stored Rubin alert takes about 0.85 KB including indexes, so one 41,000-alert night adds about 35 MB. Reaching the limit could affect the whole site, not just Rubin alerts.
+
+Before each run, `ingest()` reads `pg_database_size(current_database())`. At or above `LSST_STORAGE_LIMIT_MB` (default 420) it fetches and stores nothing, logs the run as `"paused"` with the measured size, and leaves the cursor where it was. The first run with room again resumes from that point, catching up 30 minutes of observations per run. `GET /api/ingest/lsst/status` shows `"paused": true` and the reason, with HTTP 200, since this is not a stall. If the size cannot be read, the run goes ahead with a warning.
+
+Limits of this guard:
+
+- It only pauses Rubin ingestion. Every other source keeps writing, and it deletes nothing.
+- It does not clear by itself. Someone has to free space or raise the limit. Deleting or shrinking rows does not reduce the measured size until the space is returned to the system (for example with `VACUUM FULL`).
+- It checks once, before a run. The busiest hour on record held 17,293 `most_likely_sn` alerts, about 15 MB, and a run covers half an hour, so one run fits in the gap between 420 and 500.
+
 ## The scheduler interval decision (still open)
 
 Per-tag volume, gathered live against the two highest-volume nights on record (`20260713`: 744,559 total alerts; `20260714`: 473,344 total alerts):

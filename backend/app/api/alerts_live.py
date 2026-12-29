@@ -147,8 +147,8 @@ async def get_live_status(
 
     ``last_checked_at`` is the latest ``completed_at`` among ingestion_log
     rows with status ``completed`` for that source (ingestion_log.source uses
-    the same names as alert_sources.name). Partial, failed and running runs
-    do not count as a check. It is what separates a quiet feed from an
+    the same names as alert_sources.name). Partial, failed, running and
+    paused runs do not count as a check. It is what separates a quiet feed from an
     ingestion that has stopped: ``last_ingested_at`` only moves when a row
     is stored.
 
