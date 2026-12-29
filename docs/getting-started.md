@@ -163,6 +163,8 @@ Key settings in `.env`:
 
 **SIMBAD timeout:** SIMBAD occasionally has downtime or rate limits, and some networks (including Render, as of 2026-11) cannot reach `simbad.cds.unistra.fr` at all. Cross-matching falls back to the mirror `simbad.harvard.edu` automatically; set `SIMBAD_SERVER=simbad.harvard.edu` to make it the first choice. Each SIMBAD call is capped at 15 seconds and the step stops after 3 failures in a row, so an unreachable SIMBAD never blocks the rest of the cycle; unmatched objects are retried on the next ingestion cycle. Everything else works without it.
 
+**"detections is a TimescaleDB hypertable" from Alembic, or "no unique or exclusion constraint" from ingestion:** your local database was created before `detections` became a plain table in `init.sql`. Recreate it with `docker compose down -v` (this deletes the local data) and `docker compose up -d db`, then seed again.
+
 **Docker port conflict:** If port 5432 is in use, change it in `docker-compose.yml` and update `DATABASE_URL` in `.env`.
 
 **Rate limit 429 errors:** The API allows 60 requests/minute for reads and 10/minute for writes. If you're scripting against the API, add a small delay between requests.

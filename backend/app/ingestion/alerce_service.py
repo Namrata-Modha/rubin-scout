@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.ingestion.detections import insert_detections
 from app.models.models import ClassificationProbability, Detection, IngestionLog, Object
 
 logger = logging.getLogger(__name__)
@@ -217,6 +218,7 @@ class AlerceIngestionService:
         )
         existing_candids = {row[0] for row in existing.fetchall()}
 
+        rows = []
         for _, det in detections_df.iterrows():
             candid = det.get("candid")
             if candid and int(candid) in existing_candids:
@@ -225,21 +227,22 @@ class AlerceIngestionService:
             mjd = float(det.get("mjd", 0))
             fid = det.get("fid")
 
-            detection = Detection(
-                oid=oid,
-                candid=int(candid) if candid else None,
-                mjd=mjd,
-                detection_time=mjd_to_datetime(mjd),
-                fid=int(fid) if fid else None,
-                band=FILTER_MAP.get(int(fid)) if fid else None,
-                magpsf=float(det["magpsf"]) if det.get("magpsf") else None,
-                sigmapsf=float(det["sigmapsf"]) if det.get("sigmapsf") else None,
-                ra=float(det["ra"]) if det.get("ra") else None,
-                dec=float(det["dec"]) if det.get("dec") else None,
-                isdiffpos=str(det.get("isdiffpos", "")),
-                rb=float(det["rb"]) if det.get("rb") else None,
-            )
-            session.add(detection)
+            rows.append({
+                "oid": oid,
+                "candid": int(candid) if candid else None,
+                "mjd": mjd,
+                "detection_time": mjd_to_datetime(mjd),
+                "fid": int(fid) if fid else None,
+                "band": FILTER_MAP.get(int(fid)) if fid else None,
+                "magpsf": float(det["magpsf"]) if det.get("magpsf") else None,
+                "sigmapsf": float(det["sigmapsf"]) if det.get("sigmapsf") else None,
+                "ra": float(det["ra"]) if det.get("ra") else None,
+                "dec": float(det["dec"]) if det.get("dec") else None,
+                "isdiffpos": str(det.get("isdiffpos", "")),
+                "rb": float(det["rb"]) if det.get("rb") else None,
+            })
+
+        await insert_detections(session, rows)
 
     async def _store_probabilities(self, session: AsyncSession, oid: str):
         """Pull classification probabilities and store them."""

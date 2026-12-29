@@ -366,7 +366,10 @@ async def run_chime_ingestion():
     async with async_session() as session:
         try:
             count = await chime_service.ingest(session)
-            logger.info(f"✓ CHIME/FRB ingestion complete: {count} FRBs upserted")
+            if count:
+                logger.info(f"✓ CHIME/FRB ingestion complete: {count} FRBs upserted")
+            else:
+                logger.error("✗ CHIME/FRB ingestion stored nothing; see ingestion_log")
         except Exception as e:
             logger.error(f"✗ CHIME/FRB ingestion failed: {e}", exc_info=True)
 

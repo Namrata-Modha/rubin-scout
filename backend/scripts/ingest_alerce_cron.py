@@ -16,7 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import async_session_maker
-from app.models import ClassificationProbability, Detection, Object
+from app.ingestion.detections import insert_detections
+from app.models import ClassificationProbability, Object
 
 
 async def fetch_recent_supernovae(lookback_minutes: int = 60):
@@ -86,19 +87,20 @@ async def store_object(session: AsyncSession, obj_data, detections_data, classif
 
     # Store detections (only if new object or if we want to update detections)
     if not existing and detections_data is not None and len(detections_data) > 0:
+        rows = []
         for _, det in detections_data.iterrows():
-            detection = Detection(
-                oid=oid,
-                mjd=det["mjd"],
-                detection_time=datetime.fromtimestamp(Time(det["mjd"], format='mjd').unix),
-                fid=det.get("fid"),
-                magpsf=det.get("magpsf_corr") or det.get("magpsf"),
-                sigmapsf=det.get("sigmapsf_corr") or det.get("sigmapsf"),
-                ra=det.get("ra"),
-                dec=det.get("dec"),
-                isdiffpos=det.get("isdiffpos")
-            )
-            session.add(detection)
+            rows.append({
+                "oid": oid,
+                "mjd": det["mjd"],
+                "detection_time": datetime.fromtimestamp(Time(det["mjd"], format='mjd').unix),
+                "fid": det.get("fid"),
+                "magpsf": det.get("magpsf_corr") or det.get("magpsf"),
+                "sigmapsf": det.get("sigmapsf_corr") or det.get("sigmapsf"),
+                "ra": det.get("ra"),
+                "dec": det.get("dec"),
+                "isdiffpos": det.get("isdiffpos"),
+            })
+        await insert_detections(session, rows)
 
     # Store classification probabilities
     if not existing and classifications:

@@ -15,6 +15,7 @@ from astropy.time import Time
 from sqlalchemy import select
 
 from app.database import async_session_maker
+from app.ingestion.detections import insert_detections
 from app.models import ClassificationProbability, Detection, Object
 
 
@@ -63,6 +64,7 @@ async def enrich_recent_objects():
                 # Get detections (light curve)
                 detections = client.query_detections(oid, format="pandas", sort="mjd")
                 if detections is not None and len(detections) > 0:
+                    rows = []
                     for _, det in detections.iterrows():
                         # Check if detection already exists
                         det_result = await session.execute(
@@ -74,18 +76,18 @@ async def enrich_recent_objects():
                         if det_result.scalar_one_or_none():
                             continue
 
-                        detection = Detection(
-                            oid=obj.oid,
-                            mjd=det["mjd"],
-                            detection_time=datetime.fromtimestamp(Time(det["mjd"], format='mjd').unix),
-                            fid=det.get("fid"),
-                            magpsf=det.get("magpsf_corr") or det.get("magpsf"),
-                            sigmapsf=det.get("sigmapsf_corr") or det.get("sigmapsf"),
-                            ra=det.get("ra"),
-                            dec=det.get("dec"),
-                            isdiffpos=det.get("isdiffpos")
-                        )
-                        session.add(detection)
+                        rows.append({
+                            "oid": obj.oid,
+                            "mjd": det["mjd"],
+                            "detection_time": datetime.fromtimestamp(Time(det["mjd"], format='mjd').unix),
+                            "fid": det.get("fid"),
+                            "magpsf": det.get("magpsf_corr") or det.get("magpsf"),
+                            "sigmapsf": det.get("sigmapsf_corr") or det.get("sigmapsf"),
+                            "ra": det.get("ra"),
+                            "dec": det.get("dec"),
+                            "isdiffpos": det.get("isdiffpos"),
+                        })
+                    await insert_detections(session, rows)
 
                     obj.n_detections = len(detections)
 

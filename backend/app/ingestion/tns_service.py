@@ -18,6 +18,7 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.config import get_settings
+from app.ingestion.detections import insert_detections
 from app.models.models import Detection, IngestionLog, Object
 
 logger = logging.getLogger(__name__)
@@ -396,7 +397,7 @@ class TNSIngestionService:
         )
         existing_times = {row[0] for row in existing.fetchall()}
 
-        count = 0
+        rows = []
         for phot in photometry:
             obs_date_str = phot.get("obsdate", "")
             obs_date = _parse_tns_date(obs_date_str)
@@ -430,21 +431,24 @@ class TNSIngestionService:
             if mjd is None:
                 continue
 
-            detection = Detection(
-                oid=oid,
-                mjd=mjd,
-                detection_time=obs_date,
-                band=band,
-                magpsf=magnitude,
-                sigmapsf=magnitude_err,
+            rows.append({
+                "oid": oid,
+                "mjd": mjd,
+                "detection_time": obs_date,
+                "band": band,
+                "magpsf": magnitude,
+                "sigmapsf": magnitude_err,
                 # ra and dec are optional - TNS photometry might not include them
                 # candid, fid, isdiffpos, rb are ZTF-specific, leave as NULL for TNS
-            )
-            session.add(detection)
-            count += 1
+            })
 
+        # TNS can list the same moment and band twice; only the first is kept.
+        count = await insert_detections(session, rows)
+        if count < len(rows):
+            logger.info(
+                f"Skipped {len(rows) - count} repeated photometry points for {objname}"
+            )
         if count > 0:
-            await session.flush()
             logger.info(f"Stored {count} photometry points for {objname}")
 
         return count

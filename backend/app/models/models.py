@@ -179,6 +179,22 @@ class Detection(Base):
 
     object = relationship("Object", back_populates="detections")
 
+    # What counts as the same detection. Same names as migration f4c8a1d7b350,
+    # which explains both. Insert through app.ingestion.detections.
+    __table_args__ = (
+        Index(
+            "uq_detections_oid_candid", "oid", "candid",
+            unique=True,
+            postgresql_where=candid.is_not(None),
+        ),
+        Index(
+            "uq_detections_oid_mjd_fid_band", "oid", "mjd", "fid", "band",
+            unique=True,
+            postgresql_where=candid.is_(None),
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
     def to_dict(self):
         return {
             "mjd": self.mjd,

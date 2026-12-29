@@ -122,7 +122,7 @@ Seven tables, designed around two core entities: **Objects** (astronomical sourc
 
 **objects** -- One row per unique transient. Contains sky position (RA/Dec + PostGIS geography for spatial indexing), classification (from TNS spectroscopy or ALeRCE ML), and SIMBAD cross-match results.
 
-**detections** -- Individual brightness measurements forming each object's light curve. Indexed by (oid, detection_time DESC) for fast light curve retrieval. Includes `rb` (Real/Bogus) score for quality filtering.
+**detections** -- Individual brightness measurements forming each object's light curve. Indexed by (oid, detection_time DESC) for fast light curve retrieval. Includes `rb` (Real/Bogus) score for quality filtering. Two unique indexes stop the same detection being stored twice: (oid, candid) for rows with a candid, and (oid, mjd, fid, band) for rows without one, such as TNS photometry and CHIME/FRB bursts.
 
 **classification_probabilities** -- Full probability vector from ALeRCE's classifiers, not just the top prediction. Unique constraint on (oid, classifier_name, class_name).
 

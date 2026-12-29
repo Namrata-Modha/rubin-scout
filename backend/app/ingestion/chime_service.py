@@ -41,7 +41,8 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.models import Detection, IngestionLog, Object
+from app.ingestion.detections import insert_detections
+from app.models.models import IngestionLog, Object
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,10 @@ def _mjd_to_datetime(mjd: float) -> datetime:
     return Time(mjd, format="mjd").to_datetime(timezone=timezone.utc)
 
 
+class ChimeCatalogError(Exception):
+    """The CHIME/FRB catalog could not be downloaded, read or used."""
+
+
 class ChimeFRBIngestionService:
     """Pulls CHIME/FRB catalog detections and stores them locally."""
 
@@ -65,30 +70,32 @@ class ChimeFRBIngestionService:
         Fetch CHIME/FRB catalog from VizieR and upsert into the objects table.
 
         Returns:
-            Number of FRBs ingested (0 on failure).
+            Number of FRBs ingested. 0 always means the run failed: Catalog 1
+            is a fixed list of 600 bursts, so no usable row is never a normal
+            result. The reason is on the ``ingestion_log`` row.
         """
+        started_at = datetime.now(timezone.utc)
+        query_params = {"catalog": "CHIME/FRB Catalog 1 via VizieR"}
         log_entry = IngestionLog(
             source="chimefrb_catalog",
-            query_params={"catalog": "CHIME/FRB Catalog 1 via VizieR"},
+            query_params=query_params,
+            started_at=started_at,
         )
         session.add(log_entry)
         await session.flush()
 
         try:
             frbs = await self._fetch_catalog()
-            if not frbs:
-                log_entry.status = "completed"
-                log_entry.objects_ingested = 0
-                log_entry.completed_at = datetime.now(timezone.utc)
-                await session.commit()
-                return 0
 
             count = 0
             for frb in frbs:
                 if await self._upsert_frb(session, frb):
                     count += 1
 
-            await session.flush()
+            if count == 0:
+                raise ChimeCatalogError(
+                    f"VizieR returned {len(frbs)} rows, none of them usable"
+                )
 
             log_entry.objects_ingested = count
             log_entry.status = "completed"
@@ -99,11 +106,23 @@ class ChimeFRBIngestionService:
             return count
 
         except Exception as e:
-            log_entry.status = "failed"
-            log_entry.error_message = str(e)
-            log_entry.completed_at = datetime.now(timezone.utc)
-            await session.commit()
             logger.error("CHIME/FRB ingestion failed: %s", e, exc_info=True)
+            # A failed statement leaves the transaction aborted, so nothing more
+            # can be written until it is rolled back. That also discards the row
+            # flushed above, so the failure is recorded on a new one.
+            await session.rollback()
+            session.add(
+                IngestionLog(
+                    source="chimefrb_catalog",
+                    query_params=query_params,
+                    status="failed",
+                    error_message=(str(e) or type(e).__name__)[:2000],
+                    objects_ingested=0,
+                    started_at=started_at,
+                    completed_at=datetime.now(timezone.utc),
+                )
+            )
+            await session.commit()
             return 0
 
     async def _fetch_catalog(self) -> list[dict]:
@@ -111,7 +130,8 @@ class ChimeFRBIngestionService:
         Fetch CHIME/FRB Catalog 1 from VizieR as a VOTable and parse it.
 
         Returns a list of row dicts with keys: Name, RAJ2000, DEJ2000, DM, MJD400.
-        Returns an empty list if VizieR is unreachable or the response is invalid.
+        Raises ChimeCatalogError if VizieR is unreachable or the response cannot
+        be read.
         """
         try:
             async with httpx.AsyncClient(timeout=60.0) as client:
@@ -119,15 +139,18 @@ class ChimeFRBIngestionService:
                 resp.raise_for_status()
                 votable_bytes = resp.content
         except Exception as e:
-            logger.error("CHIME/FRB VizieR fetch failed: %s", e)
-            return []
+            # The type is included because httpx timeouts have an empty message.
+            raise ChimeCatalogError(
+                f"VizieR download failed: {type(e).__name__}: {e or '(no message)'}"
+            ) from e
 
         try:
             table = parse_single_table(io.BytesIO(votable_bytes))
             df = table.to_table().to_pandas()
         except Exception as e:
-            logger.error("CHIME/FRB VOTable parse failed: %s", e)
-            return []
+            raise ChimeCatalogError(
+                f"VizieR response could not be read: {type(e).__name__}: {e}"
+            ) from e
 
         rows = df.to_dict(orient="records")
         logger.info("Fetched %d FRBs from VizieR (CHIME/FRB Catalog 1)", len(rows))
@@ -251,14 +274,9 @@ class ChimeFRBIngestionService:
         )
 
         if fields["mjd"] and detection_time:
-            det_stmt = pg_insert(Detection).values(
-                oid=oid,
-                mjd=fields["mjd"],
-                detection_time=detection_time,
-            ).on_conflict_do_nothing()
-            try:
-                await session.execute(det_stmt)
-            except Exception:
-                pass
+            await insert_detections(
+                session,
+                [{"oid": oid, "mjd": fields["mjd"], "detection_time": detection_time}],
+            )
 
         return True

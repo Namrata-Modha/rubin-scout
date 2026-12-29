@@ -51,8 +51,14 @@ CREATE TABLE IF NOT EXISTS detections (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Convert detections to a hypertable for efficient time-series queries
-SELECT create_hypertable('detections', 'detection_time', if_not_exists => TRUE);
+-- detections is a plain table, as in production. It used to be a Timescale
+-- hypertable, but a unique index on a hypertable must include the partition
+-- column (detection_time), which rules out the two indexes below.
+-- Same indexes as Alembic migration f4c8a1d7b350, which explains them.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_detections_oid_candid
+    ON detections (oid, candid) WHERE candid IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_detections_oid_mjd_fid_band
+    ON detections (oid, mjd, fid, band) NULLS NOT DISTINCT WHERE candid IS NULL;
 
 -- Classification probabilities: full probability vector per object
 CREATE TABLE IF NOT EXISTS classification_probabilities (
