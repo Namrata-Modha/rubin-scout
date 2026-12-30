@@ -117,6 +117,21 @@ export async function getLiveAlertDetail(externalId) {
   return fetchJSON(`/live-alerts/live/${externalId}`);
 }
 
+/** Address of one of Rubin's own images of an alert: science, template or difference. */
+export function rubinImageUrl(externalId, kind) {
+  return `${API_BASE}/live-alerts/live/${encodeURIComponent(externalId)}/images/${kind}`;
+}
+
+/** Address of the star field around a Rubin alert, from the Digitized Sky Survey. */
+export function rubinSkyUrl(externalId) {
+  return `${API_BASE}/live-alerts/live/${encodeURIComponent(externalId)}/sky`;
+}
+
+/** Brightness history of a Rubin alert's object, only what can be compared fairly. */
+export async function getRubinHistory(externalId) {
+  return fetchJSON(`/live-alerts/live/${encodeURIComponent(externalId)}/history`);
+}
+
 /** Ask the RAG knowledge base a question with optional chat history. */
 export async function askQuestion(question, history = []) {
   return fetchJSON(`/ask`, {
