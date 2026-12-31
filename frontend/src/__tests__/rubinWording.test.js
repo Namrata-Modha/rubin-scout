@@ -29,8 +29,8 @@ function historyWith(moves, { first = FIRST, last = LAST, ...rest } = {}) {
     .sort((a, b) => a.time.localeCompare(b.time));
   return {
     total_sightings: points.length, first_seen: first, points, not_comparable: 0, unusable: 0,
-    trends: Object.entries(moves).map(([band, [direction, percent_change = null]]) => ({
-      band, direction, percent_change, first_night: first.slice(0, 10), last_night: last.slice(0, 10),
+    trends: Object.entries(moves).map(([band, [direction, percent_change = null, a, b]]) => ({
+      band, direction, percent_change, first_flux_ujy: a, last_flux_ujy: b, first_night: first.slice(0, 10), last_night: last.slice(0, 10),
     })),
     ...rest,
   };
@@ -258,6 +258,42 @@ describe('the brightness history', () => {
     expect(words(alertWith(), historyWith(FADING)).chart.text).toMatch(
       /^In seven weeks its extra light has dropped by about 34% in red and 30% to 34% in infrared\./,
     );
+  });
+
+  it('says how many times brighter when the light at least doubled', () => {
+    // The real first and last nights of SN 2026akxw, as if g had not turned.
+    const grown = { r: ['brightening', 835.7, 23.0227, 215.4209], i: ['brightening', 3128.2, 7.0954, 229.0576], z: ['brightening', 1159.5, 15.6559, 197.181] };
+    expect(words(alertWith(), historyWith(grown, { first: '2026-11-27T05:55:00Z' })).chart.text).toMatch(
+      /^In five weeks its extra light has grown to about 9\.4 times what it was in red and 13 to 32 times in infrared\. How/,
+    );
+  });
+
+  it.each([
+    ['exactly double', { r: [10, 20] }, '2 times what it was in red'],
+    ['below 10', { r: [10, 90.4] }, '9 times what it was in red'],
+    ['just below 10', { r: [10, 99.6] }, '10 times what it was in red'],
+    ['from 10', { r: [10, 125] }, '13 times what it was in red'],
+    ['one filter doubled, one did not', { g: [10, 13], r: [10, 25] }, '1.3 times what it was in green and 2.5 times in red'],
+    ['a range that rounds to one number', { i: [10, 30.1], z: [10, 30.2] }, '3 times what it was in infrared'],
+  ])('writes the ratio: %s', (_, fluxes, text) => {
+    const moves = Object.fromEntries(Object.entries(fluxes)
+      .map(([band, [a, b]]) => [band, ['brightening', 100 * (b / a - 1), a, b]]));
+    const { text: written } = words(alertWith(), historyWith(moves)).chart;
+    expect(written).toContain(`its extra light has grown to about ${text}. How`);
+    expect(written).not.toContain('%');
+  });
+
+  it('keeps percentages for smaller gains and for every drop', () => {
+    const text = (moves) => words(alertWith(), historyWith(moves)).chart.text;
+    expect(text({ r: ['brightening', 99, 10, 19.9] })).toContain('has grown by about 99% in red.');
+    expect(text({ r: ['fading', -90, 100, 10] })).toContain('has dropped by about 90% in red.');
+    expect(text({ r: ['fading', -90, 100, 10] })).not.toContain('times');
+  });
+
+  it('gives no number when a flux is not above zero', () => {
+    const { text } = words(alertWith(), historyWith({ r: ['brightening', null, -5, 20], i: ['brightening', 300, 5, 20] })).chart;
+    expect(text).toMatch(/^Over seven weeks it got brighter in every filter/);
+    expect(text).not.toMatch(/times|%/);
   });
 
   it('explains what was left out', () => {

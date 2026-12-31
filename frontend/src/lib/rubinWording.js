@@ -33,6 +33,9 @@ const NUMBER_WORDS = [
 
 export const bandName = (band) => BAND_NAMES[band] ?? `${band} filter`;
 
+const CLUE =
+  "How the light changes in each colour is one of the clues astronomers use to work out what something is.";
+
 /** "a", "a and b", "a, b and c". */
 function listOf(items) {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
@@ -131,18 +134,39 @@ function movement(trend, verbPrefix = "") {
 
 const capitalised = (text) => text[0].toUpperCase() + text.slice(1);
 
-/** "35% in red and 30% to 34% in infrared", or null if any filter has no percentage. */
-function percentByColour(trends) {
-  if (trends.some((t) => t.percent_change == null)) return null;
+/** Trends' numbers as [colour, lowest, highest], one entry for each colour. */
+function rangeByColour(trends, valueOf) {
   const byColour = new Map();
   for (const t of trends) {
     const colour = colourOf(t.band);
-    byColour.set(colour, [...(byColour.get(colour) ?? []), Math.round(Math.abs(t.percent_change))]);
+    byColour.set(colour, [...(byColour.get(colour) ?? []), valueOf(t)]);
   }
-  return listOf([...byColour].map(([colour, values]) => {
-    const low = Math.min(...values);
-    const high = Math.max(...values);
-    return `${low === high ? low : `${low}% to ${high}`}% in ${colour}`;
+  return [...byColour].map(([colour, values]) => [colour, Math.min(...values), Math.max(...values)]);
+}
+
+/** "35% in red and 30% to 34% in infrared", or null if any filter has no percentage. */
+function percentByColour(trends) {
+  if (trends.some((t) => t.percent_change == null)) return null;
+  const ranges = rangeByColour(trends, (t) => Math.round(Math.abs(t.percent_change)));
+  return listOf(ranges.map(([colour, low, high]) =>
+    `${low === high ? low : `${low}% to ${high}`}% in ${colour}`));
+}
+
+const TIMES_FROM = 2;
+/** One decimal below 10, whole numbers from there, and never "9.0". */
+const ratioText = (ratio) => String(Number(ratio.toFixed(ratio < 10 ? 1 : 0)));
+
+/**
+ * "9.4 times what it was in red and 13 to 32 times in infrared", or null unless the
+ * light at least doubled in some filter and both nights are above zero in all of them.
+ */
+function growthByColour(trends) {
+  if (!trends.every((t) => t.first_flux_ujy > 0 && t.last_flux_ujy > 0)) return null;
+  const ratioOf = (t) => t.last_flux_ujy / t.first_flux_ujy;
+  if (!trends.some((t) => ratioOf(t) >= TIMES_FROM)) return null;
+  return listOf(rangeByColour(trends, ratioOf).map(([colour, low, high], i) => {
+    const [from, to] = [ratioText(low), ratioText(high)];
+    return `${from === to ? from : `${from} to ${to}`} times ${i === 0 ? "what it was " : ""}in ${colour}`;
   }));
 }
 
@@ -174,12 +198,14 @@ function trendText(trend, trends, positive) {
   if (trend.direction === "mixed") {
     return "The filters don't all show the same change, so there is no clear direction.";
   }
+  const growth = positive && trend.direction === "brightening" ? growthByColour(trends) : null;
+  if (growth) return `In ${trend.length} its extra light has grown to about ${growth}. ${CLUE}`;
   const percent = positive ? percentByColour(trends) : null;
   const verb = trend.direction === "fading" ? "dropped" : "grown";
   const change = percent
     ? `In ${trend.length} its extra light has ${verb} by about ${percent}.`
     : `Over ${trend.length} it got ${trend.direction === "fading" ? "fainter" : "brighter"} in every filter that can be compared fairly.`;
-  return `${change} How the light changes in each colour is one of the clues astronomers use to work out what something is.`;
+  return `${change} ${CLUE}`;
 }
 
 function leftOutText({ points, total_sightings: total, not_comparable: apart, unusable = 0 }) {
