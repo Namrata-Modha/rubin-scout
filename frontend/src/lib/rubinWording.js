@@ -203,7 +203,7 @@ function trendText(trend, trends, positive) {
     return `Its brightness ${trend.current ? "has gone" : "went"} up and down, so there is no single direction.`;
   }
   if (trend.direction === "unclear") {
-    return `There ${trend.current ? "are" : "were"} signs of a change, but not enough sightings to be sure of the direction.`;
+    return `There ${trend.current ? "are" : "were"} signs of a change, but they ${trend.current ? "are" : "were"} not clear enough to be sure of the direction.`;
   }
   if (trend.direction === "mixed") {
     return "The filters don't all show the same change, so there is no clear direction.";

@@ -251,10 +251,21 @@ describe('a change of direction', () => {
       const w = words(alertWith({ flux }), historyWith(moves));
       expect(w.lead[0]).toBe(`Something in Fornax is ${side} than in Rubin's older photo.`);
       expect(w.chart.title).toBe('Brightness over time');
-      expect(w.chart.text).toBe('There are signs of a change, but not enough sightings to be sure of the direction.');
+      expect(w.chart.text).toBe('There are signs of a change, but they are not clear enough to be sure of the direction.');
     }
     const old = historyWith(moves, { first: '2026-05-02T05:00:00Z', last: '2026-07-01T05:00:00Z' });
-    expect(words(alertWith(), old).chart.text).toBe('There were signs of a change, but not enough sightings to be sure of the direction.');
+    expect(words(alertWith(), old).chart.text).toBe('There were signs of a change, but they were not clear enough to be sure of the direction.');
+  });
+
+  it('never blames the number of sightings for an unclear filter', () => {
+    const history = historyWith({ i: ['unclear'] });
+    history.points = Array.from({ length: 12 }, (_, n) =>
+      point('i', new Date(Date.parse(FIRST) + n * 4 * 86400000).toISOString(), n === 5 ? 12 : 10));
+    history.total_sightings = 12;
+    const w = words(alertWith(), history);
+    expect(w.lead[1]).toBe('Rubin has seen it 12 times since November 11.');
+    expect(w.chart.text).toContain('not clear enough');
+    expect(everything(w)).not.toMatch(/(enough|few|more) sightings|only \w+ sightings?/i);
   });
 
   it('never calls a turn below zero extra light', () => {

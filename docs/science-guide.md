@@ -149,11 +149,11 @@ One odd night can be a measurement problem, so a turn has to be confirmed. It is
 - **Brightened, then started to fade:** at least one filter has a confirmed peak, and all the others only brightened.
 - **Fading after a peak:** at least one filter has a confirmed peak, and all the others only faded.
 - **Up and down, no single direction:** any other mix with a confirmed turn.
-- **Signs of a change, but not enough sightings:** there is a possible turn that is not confirmed, and the first and last nights do not settle the direction.
+- **Signs of a change, but not clear enough:** there is a possible turn that is not confirmed, and the first and last nights do not settle the direction.
 
 A small unconfirmed bump in a filter that clearly faded overall does not change "fading", and the page does not mention the bump.
 
-**What this can get wrong.** The errors Rubin reports may be too small, so a false turn is still possible. A turn smaller than the limits is missed, and so is a peak between nights when Rubin did not look. Nothing is known from before the first sighting that can be compared fairly. The page does not say what the object is.
+**What this can get wrong.** The errors Rubin reports may be too small, so a false turn is still possible. A turn smaller than the limits is missed, and so is a peak between nights when Rubin did not look. Nothing is known from before the first sighting that can be compared fairly. A filter that Rubin used for only a small part of the time counts as much as the others, so it can hide a direction that the others agree on. The page does not say what the object is.
 
 **What the detail page shows.** Each section appears only when there is data for it:
 - **Name and summary:** the TNS name if the alert had one, otherwise the name of the Fink selection, with one or two sentences and the constellation. The constellation is worked out on the server from the object's RA and Dec using the 88 official IAU constellation boundaries (via astropy), and a position extremely close to a border can fall in the neighbouring constellation.
