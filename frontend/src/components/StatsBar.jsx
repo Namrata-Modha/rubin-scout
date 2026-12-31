@@ -54,7 +54,7 @@ export default function StatsBar({ stats, loading }) {
       {cards.map((card) => (
         <div
           key={card.label}
-          className="bg-white/[0.03] border border-white/[0.06] rounded-lg p-4 flex items-center gap-3"
+          className="bg-white/[0.03] border border-white/[0.06] rounded-lg p-4 flex items-center gap-3 max-[359px]:flex-wrap max-[359px]:content-center"
         >
           <card.icon className={`w-5 h-5 ${card.color} shrink-0`} />
           <div>

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Waves, Search, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { getGWEvents, seedGWEvents } from "../lib/api";
+import { formatLuminosityDistance } from "../lib/distance";
 import SignificanceBadge, { SIGNIFICANCE_INFO, getSignificanceInfo } from "../components/SignificanceBadge";
 
 const PER_PAGE = 20;
@@ -184,7 +185,7 @@ export default function GravitationalWaves() {
                     isSelected ? setSelectedEvent(null) : setSelectedEvent(evt.superevent_id)
                   }
                 >
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between max-sm:flex-col">
                     <div className="flex items-start gap-3">
                       <span
                         className="text-xl w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
@@ -193,7 +194,7 @@ export default function GravitationalWaves() {
                         {style.emoji}
                       </span>
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 max-sm:flex-wrap">
                           <h3 className="text-sm font-medium text-white/85">
                             {evt.superevent_id}
                           </h3>
@@ -216,7 +217,7 @@ export default function GravitationalWaves() {
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0 ml-4">
+                    <div className="text-right shrink-0 ml-4 max-sm:ml-[52px] max-sm:mt-2 max-sm:text-left">
                       <p className="text-[10px] text-white/25">
                         {evt.event_time
                           ? new Date(evt.event_time).toLocaleDateString("en-US", {
@@ -234,11 +235,11 @@ export default function GravitationalWaves() {
                   </div>
 
                   {/* Quick stats row */}
-                  <div className="flex items-center gap-4 mt-3 text-[10px] text-white/25">
+                  <div className="flex items-center gap-4 mt-3 max-sm:flex-wrap max-sm:gap-y-1 text-[10px] text-white/25">
                     {evt.distance_mpc && (
                       <span>
-                        📏 {evt.distance_mpc} million light-years away
-                        {evt.distance_err_mpc ? ` (±${evt.distance_err_mpc})` : ""}
+                        📏 Luminosity distance:{" "}
+                        {formatLuminosityDistance(evt.distance_mpc, evt.distance_err_mpc)}
                       </span>
                     )}
                     {evt.area_90_deg2 && (
@@ -312,7 +313,7 @@ export default function GravitationalWaves() {
 
       {/* Pagination — only shown after data loads */}
       {total > 0 && (
-        <div className="flex items-center justify-center gap-2 pt-2 pb-4">
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-2 pb-4">
           <button
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
@@ -322,7 +323,8 @@ export default function GravitationalWaves() {
             Previous
           </button>
 
-          <div className="flex items-center gap-1">
+          {/* On phones the page numbers take their own row above the buttons */}
+          <div className="flex items-center gap-1 max-sm:order-first max-sm:w-full max-sm:justify-center">
             {Array.from({ length: totalPages }, (_, i) => i + 1)
               .filter((p) => {
                 if (p === 1 || p === totalPages) return true;
