@@ -160,8 +160,8 @@ async def fetch_detections(object_id: str) -> list[dict]:
 # Brightness history (pure functions)
 # ---------------------------------------------------------------------------
 
-# A trend needs a change of more than this many times the combined error, and of
-# more than this fraction of the first night's brightness.
+# A change between two nights is real if it is more than this many times their
+# combined error, and more than this fraction of the earlier night's brightness.
 TREND_MIN_SIGMA = 3.0
 TREND_MIN_FRACTION = 0.10
 
@@ -236,36 +236,76 @@ def _median_with_error(rows: list[dict]) -> tuple[float, float]:
     return median(row["r:psfFlux"] / 1000 for row in rows), error
 
 
+def _really_above(high: tuple[float, float], low: tuple[float, float], earlier: float) -> bool:
+    """Whether one night's (median, error) is brighter than another's beyond doubt.
+    ``earlier`` is the flux of whichever night came first."""
+    rise = high[0] - low[0]
+    return (
+        rise > TREND_MIN_SIGMA * math.hypot(high[1], low[1])
+        and rise > TREND_MIN_FRACTION * abs(earlier)
+    )
+
+
 def band_trend(band: str, rows: list[dict]) -> Optional[dict]:
-    """First observing night against the last one, or None with only one night."""
-    nights: dict[date, list[dict]] = defaultdict(list)
+    """How one band moved from its first observing night to its last, or None with
+    only one night.
+
+    peaked: the brightest night in between is really above the first, and the last
+    is really below it. dipped: the same, upside down. varied: both. Otherwise the
+    first and last nights decide between brightening, fading and steady. Fluxes are
+    compared as they are: also below zero, higher is brighter.
+    """
+    by_night: dict[date, list[dict]] = defaultdict(list)
     for row in rows:
-        nights[observing_night(row["r:midpointMjdTai"])].append(row)
-    if len(nights) < 2:
+        by_night[observing_night(row["r:midpointMjdTai"])].append(row)
+    if len(by_night) < 2:
         return None
 
-    first_night, last_night = min(nights), max(nights)
-    first, first_err = _median_with_error(nights[first_night])
-    last, last_err = _median_with_error(nights[last_night])
-    change = last - first
-    is_real = (
-        abs(change) > TREND_MIN_SIGMA * math.hypot(first_err, last_err)
-        and abs(change) > TREND_MIN_FRACTION * abs(first)
+    nights = [(night, _median_with_error(by_night[night])) for night in sorted(by_night)]
+    (first_night, first), *between, (last_night, last) = nights
+
+    direction, turn = "steady", None
+    if _really_above(last, first, earlier=first[0]):
+        direction = "brightening"
+    elif _really_above(first, last, earlier=first[0]):
+        direction = "fading"
+    if between:
+        peak = max(between, key=lambda night: night[1][0])
+        dip = min(between, key=lambda night: night[1][0])
+        peaked = (
+            _really_above(peak[1], first, earlier=first[0])
+            and _really_above(peak[1], last, earlier=peak[1][0])
+        )
+        dipped = (
+            _really_above(first, dip[1], earlier=first[0])
+            and _really_above(last, dip[1], earlier=dip[1][0])
+        )
+        if peaked and dipped:
+            direction = "varied"
+        elif peaked:
+            direction, turn = "peaked", peak
+        elif dipped:
+            direction, turn = "dipped", dip
+
+    # One percentage cannot describe a turn.
+    has_percent = (
+        direction in ("brightening", "fading", "steady") and first[0] > 0 and last[0] > 0
     )
-    direction = "steady"
-    if is_real:
-        direction = "brightening" if change > 0 else "fading"
-    return {
+    trend = {
         "band": band,
         "direction": direction,
         "percent_change": (
-            round(100 * change / first, 1) if first > 0 and last > 0 else None
+            round(100 * (last[0] - first[0]) / first[0], 1) if has_percent else None
         ),
         "first_night": first_night.isoformat(),
         "last_night": last_night.isoformat(),
-        "first_flux_ujy": round(first, 4),
-        "last_flux_ujy": round(last, 4),
+        "first_flux_ujy": round(first[0], 4),
+        "last_flux_ujy": round(last[0], 4),
     }
+    if turn:
+        trend["turn_night"] = turn[0].isoformat()
+        trend["turn_flux_ujy"] = round(turn[1][0], 4)
+    return trend
 
 
 def _utc_iso(mjds_tai: list[float]) -> list[str]:

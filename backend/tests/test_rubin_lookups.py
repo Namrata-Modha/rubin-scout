@@ -23,6 +23,7 @@ from app.security import limiter
 from tests.rubin_lookup_samples import (
     AFMB_ALL,
     AFMB_ON_2026_12_29,
+    AKXW_ALL,
     DIFFERENCE_PNG,
     TEMPLATE_CHANGE_Z,
 )
@@ -140,6 +141,70 @@ def test_a_trend_needs_both_certainty_and_size(last, err, direction):
 def test_negative_flux_has_a_direction_but_no_percentage(first, last, direction):
     history = build_history([mock_row(61360.1, flux=first), mock_row(61370.1, flux=last)])
     assert trends(history) == {"r": (direction, None)}
+
+
+def test_real_object_that_turned_in_one_band_is_not_called_brightening_there():
+    found = {t["band"]: t for t in build_history(AKXW_ALL)["trends"]}
+    assert {band: t["direction"] for band, t in found.items()} == {
+        "g": "peaked", "r": "brightening", "i": "brightening", "z": "brightening",
+    }
+    assert found["g"]["turn_night"] == "2026-12-14"
+    assert found["g"]["turn_flux_ujy"] == pytest.approx(169.2879, abs=0.001)
+    assert found["g"]["percent_change"] is None
+    assert "turn_night" not in found["r"]
+
+
+def nightly(*fluxes, err=100.0):
+    """The one trend of a MOCK object seen once a night, a night apart."""
+    rows = [mock_row(61360.1 + n, flux=flux, err=err) for n, flux in enumerate(fluxes)]
+    return build_history(rows)["trends"][0]
+
+
+@pytest.mark.parametrize("fluxes,direction,turn_night,turn_flux", [
+    ((10e3, 20e3, 15e3), "peaked", "2026-11-16", 20.0),
+    ((10e3, 20e3, 5e3), "peaked", "2026-11-16", 20.0),       # fainter in the end
+    ((10e3, 15e3, 20e3, 10e3), "peaked", "2026-11-17", 20.0),  # first and last are equal
+    ((20e3, 10e3, 15e3), "dipped", "2026-11-16", 10.0),
+    ((20e3, 10e3, 25e3), "dipped", "2026-11-16", 10.0),      # brighter in the end
+    ((-30e3, -10e3, -20e3), "peaked", "2026-11-16", -10.0),  # higher is always brighter
+    ((-10e3, -30e3, -20e3), "dipped", "2026-11-16", -30.0),
+    ((-5e3, 5e3, -5e3), "peaked", "2026-11-16", 5.0),
+])
+def test_a_turn_is_reported_with_its_night_and_no_percentage(
+    fluxes, direction, turn_night, turn_flux
+):
+    trend = nightly(*fluxes)
+    assert (trend["direction"], trend["turn_night"], trend["turn_flux_ujy"]) == (
+        direction, turn_night, turn_flux
+    )
+    assert trend["percent_change"] is None
+
+
+def test_a_peak_and_a_dip_together_are_varied():
+    trend = nightly(10e3, 20e3, 5e3, 10e3)
+    assert (trend["direction"], trend["percent_change"]) == ("varied", None)
+    assert "turn_night" not in trend
+
+
+@pytest.mark.parametrize("fluxes,err,direction", [
+    ((10e3, 20e3, 18.5e3), 100.0, "brightening"),   # the fall is certain, but only 7.5%
+    ((10e3, 10.9e3, 5e3), 100.0, "fading"),         # the rise is certain, but only 9%
+    ((10e3, 13e3, 10e3), 1000.0, "steady"),         # 30%, but only 2.1 times the error
+    ((10e3, 20e3), 100.0, "brightening"),           # two nights can never be a turn
+    ((20e3, 10e3), 100.0, "fading"),
+    ((10e3, 10e3), 100.0, "steady"),
+])
+def test_what_is_not_a_turn(fluxes, err, direction):
+    trend = nightly(*fluxes, err=err)
+    assert trend["direction"] == direction
+    assert trend["percent_change"] is not None
+    assert "turn_night" not in trend
+
+
+def test_a_turn_uses_the_median_of_the_middle_night_too():
+    bright = [mock_row(61361.1 + n / 100, flux=f) for n, f in enumerate((10e3, 10.1e3, 90e3))]
+    history = build_history([mock_row(61360.1), *bright, mock_row(61362.1)])
+    assert history["trends"][0]["direction"] == "steady"
 
 
 def test_a_trend_uses_the_median_of_each_night():

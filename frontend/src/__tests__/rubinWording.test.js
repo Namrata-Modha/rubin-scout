@@ -118,6 +118,115 @@ describe('the first sentences', () => {
   });
 });
 
+// What the backend answers for the real object 171264332352454737 (SN 2026akxw),
+// fetched on 2026-12-30: its trends, and in each filter the points of its first and
+// last night, plus g on the night it turned.
+const AKXW = {
+  total_sightings: 44, first_seen: '2026-11-27T05:55:19.267Z', not_comparable: 0, unusable: 0,
+  points: [
+    point('i', '2026-11-27T05:55:19Z', 7.12), point('g', '2026-11-27T06:08:36Z', 8.65),
+    point('r', '2026-11-28T01:23:08Z', 23.02), point('z', '2026-11-28T01:26:29Z', 15.66),
+    point('g', '2026-12-15T02:20:24Z', 169.89), point('g', '2026-12-15T02:21:00Z', 168.68),
+    point('z', '2026-12-20T03:15:04Z', 197.87), point('r', '2026-12-28T01:50:31Z', 215.42),
+    point('g', '2026-12-29T01:28:10Z', 114.29), point('i', '2026-12-29T01:34:12Z', 229.83),
+  ],
+  trends: [
+    { band: 'g', direction: 'peaked', percent_change: null, first_night: '2026-11-26', last_night: '2026-12-28', first_flux_ujy: 8.6471, last_flux_ujy: 113.1526, turn_night: '2026-12-14', turn_flux_ujy: 169.2879 },
+    { band: 'r', direction: 'brightening', percent_change: 835.7, first_night: '2026-11-27', last_night: '2026-12-27', first_flux_ujy: 23.0227, last_flux_ujy: 215.4209 },
+    { band: 'i', direction: 'brightening', percent_change: 3128.2, first_night: '2026-11-26', last_night: '2026-12-28', first_flux_ujy: 7.0954, last_flux_ujy: 229.0576 },
+    { band: 'z', direction: 'brightening', percent_change: 1159.5, first_night: '2026-11-27', last_night: '2026-12-19', first_flux_ujy: 15.6559, last_flux_ujy: 197.181 },
+  ],
+};
+const UP = ['brightening', 40, 10, 14];
+
+/** peaks: { band: turn_night }. Each gets a sighting at 02:00 UTC, on the next UTC day. */
+function peakedHistory(peaks, others = {}, range = {}) {
+  const moves = Object.fromEntries(Object.keys(peaks).map((band) => [band, ['peaked', null, 10, 14]]));
+  const history = historyWith({ ...moves, ...others }, range);
+  for (const trend of history.trends) if (peaks[trend.band]) trend.turn_night = peaks[trend.band];
+  const turns = Object.entries(peaks).map(([band, night]) =>
+    point(band, new Date(Date.parse(`${night}T02:00:00Z`) + 86400000).toISOString(), 20));
+  history.points = [...history.points, ...turns].sort((a, b) => a.time.localeCompare(b.time));
+  return history;
+}
+
+describe('a change of direction', () => {
+  it('says the real SN 2026akxw brightened and has started to fade in green', () => {
+    const w = words(alertWith({ flux: 114292.24, name: 'SN 2026akxw', type: 'SN IIb', constellation: 'Phoenix' }), AKXW);
+    expect(w.lead).toEqual([
+      'Something in Phoenix brightened, and has started to fade in green.',
+      'Rubin has seen it 44 times since November 27.',
+    ]);
+    expect(w.chart.title).toBe('Brightened, then started to fade');
+    // The night of December 14 in Chile. Its sightings are at 02:20 UTC on December 15.
+    expect(w.chart.text).toBe(
+      'It brightened at first. In green, the brightest night was around December 15 and it has faded since. ' +
+      'The other filters do not show a clear fade yet.',
+    );
+    expect(everything(w)).not.toMatch(/has been brightening|has grown|\d% in/);
+  });
+
+  it.each([
+    ['every filter peaked', { g: '2026-12-14', r: '2026-12-14' }, {},
+      'In green and red, the brightest night was around December 15 and it has faded since.'],
+    ['nights 3 days apart share the date between them', { g: '2026-12-12', r: '2026-12-15' }, {},
+      'In green and red, the brightest night was around December 14 and it has faded since.'],
+    ['nights 4 days apart have no shared date', { g: '2026-12-11', r: '2026-12-15' }, {},
+      'In green and red, it has faded since its brightest night.'],
+    ['one other filter', { g: '2026-12-14' }, { r: UP },
+      'In green, the brightest night was around December 15 and it has faded since. The other filter does not show a clear fade yet.'],
+    ['three colours', { g: '2026-12-14', r: '2026-12-14', i: '2026-12-14', z: '2026-12-14' }, {},
+      'In green, red and infrared, the brightest night was around December 15 and it has faded since.'],
+    ['only some infrared filters', { i: '2026-12-14' }, { z: UP },
+      'In infrared (i), the brightest night was around December 15 and it has faded since. The other filter does not show a clear fade yet.'],
+  ])('words a peak: %s', (_, peaks, others, text) => {
+    expect(words(alertWith(), peakedHistory(peaks, others)).chart.text).toBe(`It brightened at first. ${text}`);
+  });
+
+  it('puts a peak that is over in the past', () => {
+    const range = { first: '2026-05-02T05:00:00Z', last: '2026-07-01T05:00:00Z' };
+    const w = words(alertWith(), peakedHistory({ g: '2026-06-01' }, { r: UP }, range));
+    expect(w.lead[0]).toBe('Something in Fornax brightened, and then faded in green.');
+    expect(w.chart.title).toBe('Brightened, then faded');
+    expect(w.chart.text).toBe(
+      'It brightened at first. In green, the brightest night was around June 2 and it faded after that. ' +
+      'The other filter did not show a clear fade.',
+    );
+    const apart = words(alertWith(), peakedHistory({ g: '2026-05-20', r: '2026-06-01' }, {}, range));
+    expect(apart.chart.text).toBe('It brightened at first. In green and red, it faded after its brightest night.');
+  });
+
+  it.each([
+    ['a dip', { r: ['dipped'] }],
+    ['both ways', { r: ['varied'] }],
+    ['a peak and a fade', { g: ['peaked'], r: ['fading', -40] }],
+    ['a peak and no change', { g: ['peaked'], r: ['steady', 2] }],
+    ['a peak and a dip', { g: ['peaked'], r: ['dipped'] }],
+    ['no change and a dip', { g: ['steady', 1], r: ['dipped'] }],
+  ])('claims no direction for %s', (_, moves) => {
+    const w = words(alertWith(), historyWith(moves));
+    expect(w.lead[0]).toBe("Something in Fornax is brighter than in Rubin's older photo.");
+    expect(w.chart.title).toBe('Brightness over time');
+    expect(w.chart.text).toBe('Its brightness has gone up and down, so there is no single direction.');
+    expect(everything(w)).not.toMatch(/No clear change/);
+    const old = historyWith(moves, { first: '2026-05-02T05:00:00Z', last: '2026-07-01T05:00:00Z' });
+    expect(words(alertWith(), old).chart.text).toBe('Its brightness went up and down, so there is no single direction.');
+  });
+
+  it('never calls a turn below zero extra light', () => {
+    const history = peakedHistory({ g: '2026-12-14' });
+    history.points = history.points.map((p) => ({ ...p, flux_ujy: p.flux_ujy - 40 }));
+    const w = words(alertWith({ flux: -31113 }), history);
+    expect(w.lead.slice(0, 2)).toEqual([
+      "Something in Fornax is fainter than in Rubin's older photo.",
+      'It brightened, and has started to fade in green.',
+    ]);
+    expect(everything(w)).not.toMatch(/extra light/i);
+    expect(words(alertWith({ flux: -5 }), historyWith({ r: ['dipped'] })).lead[0])
+      .toBe("Something in Fornax is fainter than in Rubin's older photo.");
+  });
+});
+
 describe('negative flux', () => {
   const moves = { r: ['fading', null, -20, -30], z: ['fading', null, -35, -42] };
 
@@ -219,8 +328,8 @@ it('leaves out every sentence whose value is missing', () => {
 
 it('never guesses what the object is', () => {
   for (const flux of [100, -100]) {
-    expect(everything(words(alertWith({ flux }), historyWith(FADING)))).not.toMatch(
-      /galaxy|explod|flare|discovered/i,
-    );
+    for (const history of [historyWith(FADING), AKXW, historyWith({ r: ['dipped'] })]) {
+      expect(everything(words(alertWith({ flux }), history))).not.toMatch(/galaxy|explod|flare|discovered/i);
+    }
   }
 });

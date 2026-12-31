@@ -143,7 +143,11 @@ The squares are Rubin's real pixels, about 0.2 arcseconds each. Each image is br
 
 **Why some sightings are left out.** Rubin's brightness numbers say how much brighter or fainter something is than in the older photo. Rubin sometimes replaces that older photo. A number measured against the old one and a number measured against its replacement cannot be compared, just as two heights cannot be compared when each was measured from a different floor. So for each filter the chart shows only the sightings that used the same older photo as the newest sighting. For sightings before about mid-November 2026, Fink did not record which photo was used, so they are left out too. The page says how many are missing.
 
-**Fading or brightening.** The page says this only when every filter that can be judged agrees. It compares the first night with the last night, so a rise and fall in between can be missed. It does not say what the object is.
+**Fading, brightening or turning.** The page says "fading" or "brightening" only when every filter that can be judged agrees and none has changed direction. It compares the first night with the last night, and also checks the brightest and faintest nights in between:
+- If the light went up and has clearly come down again in at least one filter, and went up in all the others, the page says it brightened and has started to fade, and in which colours.
+- If it went up and down in any other way, the page says there is no single direction.
+
+A change counts only when it is more than 3 times its measurement error and more than 10%. So the page still misses a turn smaller than that, a turn between nights when Rubin did not look, a turn hidden by a poorly measured night, and anything that happened before the first sighting that can be compared fairly. A small wobble can also be mistaken for a turn if the real errors are larger than the ones Rubin reports. The page does not say what the object is.
 
 **What the detail page shows.** Each section appears only when there is data for it:
 - **Name and summary:** the TNS name if the alert had one, otherwise the name of the Fink selection, with one or two sentences and the constellation. The constellation is worked out on the server from the object's RA and Dec using the 88 official IAU constellation boundaries (via astropy), and a position extremely close to a border can fall in the neighbouring constellation.

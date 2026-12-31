@@ -4,7 +4,8 @@
  * Rules it keeps:
  * - A missing value leaves its sentence out.
  * - "Extra light" is only said when the difference flux is positive.
- * - "Fading" and "brightening" are only said when every filter with a trend agrees.
+ * - "Fading" and "brightening" are only said when every filter with a trend agrees
+ *   and none has turned.
  * - It never says what the object is, only what a catalog or a model reported.
  */
 import { getClassInfo } from "./cosmos";
@@ -22,6 +23,8 @@ const FAINTEST_STAR_BY_EYE = 6;
 // After this many days without a newer night, "has been fading" is no longer now.
 const STILL_CURRENT_DAYS = 30;
 const DAY_MS = 86400000;
+// Filters that turned within this many days of each other share one date.
+const SAME_TURN_DAYS = 3;
 
 const NUMBER_WORDS = [
   "zero", "one", "two", "three", "four", "five", "six",
@@ -53,6 +56,46 @@ function duration(days) {
 }
 
 /**
+ * The one direction every filter shares, or:
+ * peaked: at least one filter brightened and then faded, and the rest only brightened.
+ * turned: any other set with a filter that changed direction.
+ * mixed:  no filter turned, but they do not agree.
+ */
+function agreedDirection(trends) {
+  const directions = new Set(trends.map((t) => t.direction));
+  if (["peaked", "dipped", "varied"].some((d) => directions.has(d))) {
+    const onlyPeaks = [...directions].every((d) => d === "peaked" || d === "brightening");
+    return onlyPeaks ? "peaked" : "turned";
+  }
+  return directions.size === 1 ? trends[0].direction : "mixed";
+}
+
+const colourOf = (band) => BAND_COLOURS[band] ?? `the ${band} filter`;
+
+/** The colours that peaked, when that was (null if they differ), and how many others there are. */
+function peakWording(trends, points, now) {
+  const peaked = trends.filter((t) => t.direction === "peaked");
+  const others = trends.filter((t) => t.direction !== "peaked");
+  // Three filters are infrared. If only some of them peaked, the colour alone is not enough.
+  const colours = new Set(peaked.map(({ band }) => {
+    const shared = BAND_COLOURS[band] && others.some((o) => colourOf(o.band) === colourOf(band));
+    return shared ? `${colourOf(band)} (${band})` : colourOf(band);
+  }));
+
+  const starts = peaked.map((t) => Date.parse(`${t.turn_night}T12:00:00Z`));
+  let date = null;
+  if (Math.max(...starts) - Math.min(...starts) <= SAME_TURN_DAYS * DAY_MS) {
+    // The UTC time of the sightings on those nights, like every date on the page.
+    const seen = peaked.flatMap(({ band }, i) => points
+      .filter((p) => p.band === band)
+      .map((p) => Date.parse(p.time))
+      .filter((time) => time >= starts[i] && time < starts[i] + DAY_MS));
+    if (seen.length) date = utcDate((Math.min(...seen) + Math.max(...seen)) / 2, now);
+  }
+  return { colours: listOf([...colours]), date, others: others.length };
+}
+
+/**
  * What the filters agree on, or null when there is no trend at all. Its dates are
  * those of the sightings in UTC, like every date on the page. The nights in
  * `trends` are named after the evening in Chile, often the day before.
@@ -65,10 +108,10 @@ function agreedTrend(history, now) {
   const [first, last] = [used[0].time, used.at(-1).time];
   const days = (new Date(last) - new Date(first)) / DAY_MS;
   const precision = days < 28 ? { month: "long", day: "numeric" } : { month: "long" };
-  const directions = new Set(trends.map((t) => t.direction));
-  const direction = directions.size === 1 ? trends[0].direction : "mixed";
+  const direction = agreedDirection(trends);
   return {
     direction,
+    peak: direction === "peaked" ? peakWording(trends, history.points, now) : null,
     moving: direction === "fading" || direction === "brightening",
     current: now - new Date(last) <= STILL_CURRENT_DAYS * DAY_MS,
     since: utcDate(first, now, precision),
@@ -93,7 +136,7 @@ function percentByColour(trends) {
   if (trends.some((t) => t.percent_change == null)) return null;
   const byColour = new Map();
   for (const t of trends) {
-    const colour = BAND_COLOURS[t.band] ?? `the ${t.band} filter`;
+    const colour = colourOf(t.band);
     byColour.set(colour, [...(byColour.get(colour) ?? []), Math.round(Math.abs(t.percent_change))]);
   }
   return listOf([...byColour].map(([colour, values]) => {
@@ -103,12 +146,30 @@ function percentByColour(trends) {
   }));
 }
 
+function peakText({ peak, current }) {
+  const { colours, date, others } = peak;
+  const after = current ? "has faded since" : "faded after that";
+  const parts = ["It brightened at first."];
+  if (date) parts.push(`In ${colours}, the brightest night was around ${date} and it ${after}.`);
+  else if (current) parts.push(`In ${colours}, it has faded since its brightest night.`);
+  else parts.push(`In ${colours}, it faded after its brightest night.`);
+  if (others) {
+    const [who, does] = others === 1 ? ["filter", "does"] : ["filters", "do"];
+    parts.push(`The other ${who} ${current ? `${does} not show a clear fade yet` : "did not show a clear fade"}.`);
+  }
+  return parts.join(" ");
+}
+
 function trendText(trend, trends, positive) {
   if (!trend) {
     return "All the sightings that can be compared are from one night, so there is no trend to show yet.";
   }
   if (trend.direction === "steady") {
     return `No clear change over ${trend.length} in the filters that can be compared fairly.`;
+  }
+  if (trend.direction === "peaked") return peakText(trend);
+  if (trend.direction === "turned") {
+    return `Its brightness ${trend.current ? "has gone" : "went"} up and down, so there is no single direction.`;
   }
   if (trend.direction === "mixed") {
     return "The filters don't all show the same change, so there is no clear direction.";
@@ -144,7 +205,9 @@ function leftOutText({ points, total_sightings: total, not_comparable: apart, un
 
 function chartWording(history, trend, positive, now) {
   const { points, trends, total_sightings: total } = history;
-  const title = trend?.moving ? capitalised(movement(trend)) : "Brightness over time";
+  let title = "Brightness over time";
+  if (trend?.moving) title = capitalised(movement(trend));
+  else if (trend?.peak) title = trend.current ? "Brightened, then started to fade" : "Brightened, then faded";
   const leftOut = leftOutText(history);
   if (points.length < 2) {
     let message = "Only one sighting can be compared fairly so far, so there is nothing to plot yet.";
@@ -242,6 +305,13 @@ export function rubinWording(alert, history = null, now = new Date()) {
     lead.push(`${something} is fainter than in Rubin's older photo, ${link} ${movement(trend, "has been ")}.`);
   } else if (trend?.moving) {
     lead.push(`${something} ${movement(trend, "has been ")}.`);
+  } else if (trend?.peak) {
+    const { colours } = trend.peak;
+    const peaked = trend.current
+      ? `brightened, and has started to fade in ${colours}.`
+      : `brightened, and then faded in ${colours}.`;
+    if (negative) lead.push(`${something} is fainter than in Rubin's older photo.`, `It ${peaked}`);
+    else lead.push(`${something} ${peaked}`);
   } else if (positive || negative) {
     lead.push(`${something} is ${positive ? "brighter" : "fainter"} than in Rubin's older photo.`);
   }
