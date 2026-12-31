@@ -143,11 +143,17 @@ The squares are Rubin's real pixels, about 0.2 arcseconds each. Each image is br
 
 **Why some sightings are left out.** Rubin's brightness numbers say how much brighter or fainter something is than in the older photo. Rubin sometimes replaces that older photo. A number measured against the old one and a number measured against its replacement cannot be compared, just as two heights cannot be compared when each was measured from a different floor. So for each filter the chart shows only the sightings that used the same older photo as the newest sighting. For sightings before about mid-November 2026, Fink did not record which photo was used, so they are left out too. The page says how many are missing.
 
-**Fading, brightening or turning.** The page says "fading" or "brightening" only when every filter that can be judged agrees and none has changed direction. It compares the first night with the last night, and also checks the brightest and faintest nights in between:
-- If the light went up and has clearly come down again in at least one filter, and went up in all the others, the page says it brightened and has started to fade, and in which colours.
-- If it went up and down in any other way, the page says there is no single direction.
+**Fading, brightening or turning.** The page says "fading" or "brightening" only when every filter that can be judged agrees. It compares the first night with the last night. Then it checks every night in between for a peak (brighter than both ends) or a dip (fainter than both ends). A change counts only when it is more than 3 times its measurement error and more than 10%.
 
-A change counts only when it is more than 3 times its measurement error and more than 10%. So the page still misses a turn smaller than that, a turn between nights when Rubin did not look, a turn hidden by a poorly measured night, and anything that happened before the first sighting that can be compared fairly. A small wobble can also be mistaken for a turn if the real errors are larger than the ones Rubin reports. The page does not say what the object is.
+One odd night can be a measurement problem, so a turn has to be confirmed. It is confirmed when the same filter shows it on two or more nights, when one night shows it very strongly (more than 5 times the error and more than 25%), or when another filter shows the same kind of turn within 3 days. The 5 and the 25% are our own choice from a sample of real objects, not a published standard.
+- **Brightened, then started to fade:** at least one filter has a confirmed peak, and all the others only brightened.
+- **Fading after a peak:** at least one filter has a confirmed peak, and all the others only faded.
+- **Up and down, no single direction:** any other mix with a confirmed turn.
+- **Signs of a change, but not enough sightings:** there is a possible turn that is not confirmed, and the first and last nights do not settle the direction.
+
+A small unconfirmed bump in a filter that clearly faded overall does not change "fading", and the page does not mention the bump.
+
+**What this can get wrong.** The errors Rubin reports may be too small, so a false turn is still possible. A turn smaller than the limits is missed, and so is a peak between nights when Rubin did not look. Nothing is known from before the first sighting that can be compared fairly. The page does not say what the object is.
 
 **What the detail page shows.** Each section appears only when there is data for it:
 - **Name and summary:** the TNS name if the alert had one, otherwise the name of the Fink selection, with one or two sentences and the constellation. The constellation is worked out on the server from the object's RA and Dec using the 88 official IAU constellation boundaries (via astropy), and a position extremely close to a border can fall in the neighbouring constellation.

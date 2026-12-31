@@ -25,7 +25,10 @@ from tests.rubin_lookup_samples import (
     AFMB_ON_2026_12_29,
     AKXW_ALL,
     DIFFERENCE_PNG,
+    STRONG_NIGHT_ALL,
     TEMPLATE_CHANGE_Z,
+    UNCLEAR_ALL,
+    VTM_ALL,
 )
 
 ALERT = "171405084085715059"
@@ -154,6 +157,29 @@ def test_real_object_that_turned_in_one_band_is_not_called_brightening_there():
     assert "turn_night" not in found["r"]
 
 
+def test_real_object_with_one_weak_bump_is_still_fading():
+    found = {t["band"]: t for t in build_history(VTM_ALL)["trends"]}
+    assert {band: t["direction"] for band, t in found.items()} == {
+        "r": "fading", "i": "fading", "z": "fading",
+    }
+    assert all("turn_night" not in t for t in found.values())
+
+
+def test_real_object_whose_peak_is_confirmed_by_one_strong_night():
+    found = {t["band"]: t for t in build_history(STRONG_NIGHT_ALL)["trends"]}
+    assert (found["r"]["direction"], found["r"]["turn_night"]) == ("peaked", "2026-12-07")
+    # r alone is enough: the peak in i is a week later, too far away to confirm it.
+    only_r = [row for row in STRONG_NIGHT_ALL if row["r:band"] == "r"]
+    assert trends(build_history(only_r)) == {"r": ("peaked", None)}
+    assert found["i"]["turn_night"] == "2026-12-14"
+
+
+def test_real_object_with_one_doubtful_night_is_unclear():
+    assert trends(build_history(UNCLEAR_ALL)) == {
+        "i": ("unclear", None), "z": ("steady", pytest.approx(-41.1, abs=0.1)),
+    }
+
+
 def nightly(*fluxes, err=100.0):
     """The one trend of a MOCK object seen once a night, a night apart."""
     rows = [mock_row(61360.1 + n, flux=flux, err=err) for n, flux in enumerate(fluxes)]
@@ -161,7 +187,7 @@ def nightly(*fluxes, err=100.0):
 
 
 @pytest.mark.parametrize("fluxes,direction,turn_night,turn_flux", [
-    ((10e3, 20e3, 15e3), "peaked", "2026-11-16", 20.0),
+    ((10e3, 20e3, 14e3), "peaked", "2026-11-16", 20.0),
     ((10e3, 20e3, 5e3), "peaked", "2026-11-16", 20.0),       # fainter in the end
     ((10e3, 15e3, 20e3, 10e3), "peaked", "2026-11-17", 20.0),  # first and last are equal
     ((20e3, 10e3, 15e3), "dipped", "2026-11-16", 10.0),
@@ -199,6 +225,80 @@ def test_what_is_not_a_turn(fluxes, err, direction):
     assert trend["direction"] == direction
     assert trend["percent_change"] is not None
     assert "turn_night" not in trend
+
+
+def two_bands(g, r, r_starts=0):
+    """Directions of a MOCK object in two bands, each seen once a night."""
+    rows = [mock_row(61360.1 + n, "g", f) for n, f in enumerate(g)]
+    rows += [mock_row(61360.1 + r_starts + n, "r", f) for n, f in enumerate(r)]
+    return [t["direction"] for t in build_history(rows)["trends"]]
+
+
+# Up 15% and down 13%: a candidate, but weak.
+WEAK_PEAK, WEAK_DIP = (10e3, 11.5e3, 10e3), (10e3, 8.5e3, 10e3)
+
+
+def test_a_turn_confirmed_only_by_two_candidate_nights():
+    assert nightly(*WEAK_PEAK)["direction"] == "unclear"
+    trend = nightly(10e3, 11.5e3, 11.6e3, 10e3)
+    assert (trend["direction"], trend["turn_night"]) == ("peaked", "2026-11-17")
+    assert nightly(10e3, 8.5e3, 8.4e3, 10e3)["direction"] == "dipped"
+
+
+@pytest.mark.parametrize("fluxes,err,direction", [
+    ((10e3, 20e3, 10e3), 100.0, "peaked"),
+    ((10e3, 5e3, 10e3), 100.0, "dipped"),
+    ((10e3, 12.4e3, 9e3), 100.0, "unclear"),    # the rise is only 24%
+    ((10e3, 14e3, 10.6e3), 100.0, "unclear"),   # the fall is only 24%
+    ((10e3, 14e3, 10e3), 600.0, "unclear"),     # 40%, but only 4.7 times the error
+])
+def test_a_turn_confirmed_only_by_one_strong_night(fluxes, err, direction):
+    assert nightly(*fluxes, err=err)["direction"] == direction
+
+
+@pytest.mark.parametrize("nights_apart,expected", [
+    (0, ["peaked", "peaked"]), (3, ["peaked", "peaked"]), (4, ["unclear", "unclear"]),
+])
+def test_a_turn_confirmed_only_by_another_band(nights_apart, expected):
+    assert two_bands(WEAK_PEAK, WEAK_PEAK, nights_apart) == expected
+    # The order of the bands in time does not matter.
+    assert two_bands(WEAK_PEAK, WEAK_PEAK, -nights_apart) == expected
+
+
+def test_only_the_same_kind_of_turn_in_another_band_confirms():
+    assert two_bands(WEAK_PEAK, WEAK_DIP) == ["unclear", "unclear"]
+    assert two_bands(WEAK_PEAK, (10e3, 10e3, 10e3)) == ["unclear", "steady"]
+
+
+def test_a_noisy_brighter_night_does_not_hide_a_peak():
+    rows = [mock_row(61360.1), mock_row(61361.1, flux=20e3),
+            mock_row(61362.1, flux=25e3, err=9e3), mock_row(61363.1)]
+    trend = build_history(rows)["trends"][0]
+    assert (trend["direction"], trend["turn_flux_ujy"]) == ("peaked", 20.0)
+
+
+@pytest.mark.parametrize("fluxes", [
+    WEAK_PEAK, WEAK_DIP,
+    (10e3, 11.5e3, 8.5e3, 10e3),     # signs of both, no net change
+    (20e3, 15e3, 17e3),              # fading, with signs of a dip
+    (10e3, 14e3, 12e3),              # brightening, with signs of a peak
+    (20e3, 23e3, 14.8e3, 17e3),      # fading, with signs of both
+    (-20e3, -17e3, -20e3),
+])
+def test_unconfirmed_signs_make_the_direction_unclear(fluxes):
+    trend = nightly(*fluxes)
+    assert (trend["direction"], trend["percent_change"]) == ("unclear", None)
+    assert "turn_night" not in trend
+
+
+@pytest.mark.parametrize("fluxes,direction,percent", [
+    ((10e3, 11.5e3, 8e3, 5e3), "fading", -50.0),        # a small early bump
+    ((10e3, 8.5e3, 15e3, 20e3), "brightening", 100.0),  # a small early dip
+    ((-20e3, -17e3, -30e3), "fading", None),
+])
+def test_an_unconfirmed_bump_against_the_net_change_does_not_hide_it(fluxes, direction, percent):
+    trend = nightly(*fluxes)
+    assert (trend["direction"], trend["percent_change"]) == (direction, percent)
 
 
 def test_a_turn_uses_the_median_of_the_middle_night_too():

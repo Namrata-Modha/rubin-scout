@@ -106,15 +106,23 @@ Besides the alert itself, one page view makes five requests: three images, one s
 
 **The fair-comparison rule.** Rubin's flux is the difference from an older photo (the template), and Rubin has replaced its templates. Fluxes measured against two different templates are not on one scale: object 313677513720594474 seems to fall from about +45,000 to -22,000 nJy in the z filter, and that is the template changing. So for each filter, `/history` returns only the detections with the same template (version, and first, mean and last date) as that filter's newest detection. Detections before about mid-November 2026 have no template details at Fink and are always left out. `r:templateFlux` is not used to correct anything, because it varies from night to night for the same template. `not_comparable` counts what was left out, and `unusable` counts rows with a missing time, filter, flux or error.
 
-**Trends.** For each filter, every observing night becomes one median flux with an error. A change between two nights counts as real only if it is more than 3 times their combined error and more than 10% of the earlier night's value. The first and last nights decide between `brightening`, `fading` and `steady`. Then the brightest and faintest nights in between are checked. If the brightest is really above the first night and the last is really below it, the filter has `peaked`; the same upside down is `dipped`; both together are `varied`. `peaked` and `dipped` come with `turn_night` and `turn_flux_ujy`. A filter that turned has no `percent_change`, because one percentage cannot describe a turn. Fluxes are compared as they are, also below zero: higher is always brighter. A night runs from 12:00 to 12:00 UTC, which is Rubin's own convention (`day_obs`): 12:00 UTC is morning in Chile, while midnight UTC falls in the middle of an evening's observing. The nights are named after the evening in Chile, so the page shows the UTC date of the sightings instead, often a day later.
+**Trends.** For each filter, every observing night becomes one median flux with an error. A change between two nights counts as real only if it is more than 3 times their combined error and more than 10% of the earlier night's value. The first and last nights decide between `brightening`, `fading` and `steady`.
 
-What this still misses:
-- a turn smaller than the threshold;
-- a turn between nights with no sightings;
-- anything before the first comparable night;
-- a turn hidden by a noisy night. Only the single brightest and single faintest nights in between are tested, so if a poorly measured night is the brightest and fails the test, a well measured peak just below it is not reported.
+Every night in between is then tested. One that is really brighter than both the first and the last night is a candidate for a peak; one that is really fainter than both is a candidate for a dip. A turn is confirmed by any one of these:
+- the filter has two or more candidate nights of that kind;
+- one candidate night passes a stricter test on both sides: more than 5 times the combined error and more than 25%;
+- another filter has a candidate of the same kind, and the most extreme candidate nights of the two are within 3 days of each other.
 
-The errors are the ones Rubin gives for each sighting. If the real scatter from night to night is larger, a small wobble can count as a turn.
+The 5 and the 25% are this project's choice, from a sample of 347 real objects (705 filters with a trend) in December 2026. They are not a published standard.
+
+A confirmed peak is `peaked`, a confirmed dip `dipped`, and both together `varied`. `peaked` and `dipped` come with `turn_night` and `turn_flux_ujy`, from the most extreme candidate night. If nothing is confirmed but there are candidates, a filter that ended fainter with only peak candidates is still `fading`, one that ended brighter with only dip candidates is still `brightening`, and anything else is `unclear`. `peaked`, `dipped`, `varied` and `unclear` have no `percent_change`, because one percentage cannot describe a turn or an uncertain change. Fluxes are compared as they are, also below zero: higher is always brighter. A night runs from 12:00 to 12:00 UTC, which is Rubin's own convention (`day_obs`): 12:00 UTC is morning in Chile, while midnight UTC falls in the middle of an evening's observing. The nights are named after the evening in Chile, so the page shows the UTC date of the sightings instead, often a day later.
+
+Limits:
+- The errors are the ones Rubin gives for each sighting, and they may be too small. If the real scatter from night to night is larger, a false turn is still possible, even a confirmed one.
+- A turn smaller than the threshold is missed.
+- A peak or dip between nights with no sightings is missed.
+- Nothing is known from before the first comparable night.
+- An unconfirmed bump in a filter that still counts as `fading` or `brightening` is not mentioned on the page.
 
 **IDs are strings** in these answers. They have 18 digits, more than a JavaScript number can hold exactly.
 

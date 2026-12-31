@@ -165,6 +165,14 @@ async def fetch_detections(object_id: str) -> list[dict]:
 TREND_MIN_SIGMA = 3.0
 TREND_MIN_FRACTION = 0.10
 
+# A single night confirms a turn alone only above these stricter limits. They are the
+# project owner's choice, from a sample of 347 real objects (705 bands with a trend) in
+# December 2026. They are not a published standard.
+STRONG_TURN_SIGMA = 5.0
+STRONG_TURN_FRACTION = 0.25
+# Two bands that turned within this time of each other confirm each other.
+SAME_TURN = timedelta(days=3)
+
 
 def _number(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -236,71 +244,142 @@ def _median_with_error(rows: list[dict]) -> tuple[float, float]:
     return median(row["r:psfFlux"] / 1000 for row in rows), error
 
 
-def _really_above(high: tuple[float, float], low: tuple[float, float], earlier: float) -> bool:
-    """Whether one night's (median, error) is brighter than another's beyond doubt.
-    ``earlier`` is the flux of whichever night came first."""
-    rise = high[0] - low[0]
+# One observing night of one band: (date, (median flux, its error)).
+Night = tuple[date, tuple[float, float]]
+
+
+def _really_above(
+    high: Night, low: Night,
+    sigma: float = TREND_MIN_SIGMA, fraction: float = TREND_MIN_FRACTION,
+) -> bool:
+    """Whether one night is really brighter than another, whichever came first."""
+    (high_flux, high_err), (low_flux, low_err) = high[1], low[1]
+    earlier_flux = min(high, low)[1][0]
+    rise = high_flux - low_flux
     return (
-        rise > TREND_MIN_SIGMA * math.hypot(high[1], low[1])
-        and rise > TREND_MIN_FRACTION * abs(earlier)
+        rise > sigma * math.hypot(high_err, low_err)
+        and rise > fraction * abs(earlier_flux)
     )
 
 
-def band_trend(band: str, rows: list[dict]) -> Optional[dict]:
-    """How one band moved from its first observing night to its last, or None with
-    only one night.
+def _is_peak(night: Night, first: Night, last: Night, *limits: float) -> bool:
+    return _really_above(night, first, *limits) and _really_above(night, last, *limits)
 
-    peaked: the brightest night in between is really above the first, and the last
-    is really below it. dipped: the same, upside down. varied: both. Otherwise the
-    first and last nights decide between brightening, fading and steady. Fluxes are
-    compared as they are: also below zero, higher is brighter.
+
+def _is_dip(night: Night, first: Night, last: Night, *limits: float) -> bool:
+    return _really_above(first, night, *limits) and _really_above(last, night, *limits)
+
+
+def _find_turn(nights: list[Night], is_turn, extreme) -> Optional[dict]:
+    """The candidate nights for one kind of turn in one band, or None without any.
+
+    ``confirmed`` here covers what the band can show alone: two candidate nights,
+    or one that passes the stricter limits.
     """
-    by_night: dict[date, list[dict]] = defaultdict(list)
-    for row in rows:
-        by_night[observing_night(row["r:midpointMjdTai"])].append(row)
-    if len(by_night) < 2:
+    first, *between, last = nights
+    candidates = [night for night in between if is_turn(night, first, last)]
+    if not candidates:
         return None
+    return {
+        "night": extreme(candidates, key=lambda night: night[1][0]),
+        "confirmed": len(candidates) > 1 or is_turn(
+            candidates[0], first, last, STRONG_TURN_SIGMA, STRONG_TURN_FRACTION
+        ),
+    }
 
-    nights = [(night, _median_with_error(by_night[night])) for night in sorted(by_night)]
-    (first_night, first), *between, (last_night, last) = nights
 
-    direction, turn = "steady", None
-    if _really_above(last, first, earlier=first[0]):
-        direction = "brightening"
-    elif _really_above(first, last, earlier=first[0]):
-        direction = "fading"
-    if between:
-        peak = max(between, key=lambda night: night[1][0])
-        dip = min(between, key=lambda night: night[1][0])
-        peaked = (
-            _really_above(peak[1], first, earlier=first[0])
-            and _really_above(peak[1], last, earlier=peak[1][0])
+def _confirm_across_bands(turns: dict[str, Optional[dict]]) -> dict[str, Optional[Night]]:
+    """Each band's most extreme night if its turn is confirmed, otherwise None.
+
+    A second band with the same kind of candidate at about the same time confirms
+    both, even if neither is enough alone.
+    """
+    def confirmed(band: str, turn: dict) -> bool:
+        return turn["confirmed"] or any(
+            other and other_band != band
+            and abs(other["night"][0] - turn["night"][0]) <= SAME_TURN
+            for other_band, other in turns.items()
         )
-        dipped = (
-            _really_above(first, dip[1], earlier=first[0])
-            and _really_above(last, dip[1], earlier=dip[1][0])
-        )
-        if peaked and dipped:
-            direction = "varied"
-        elif peaked:
-            direction, turn = "peaked", peak
-        elif dipped:
-            direction, turn = "dipped", dip
 
-    # One percentage cannot describe a turn.
+    return {
+        band: turn["night"] if turn and confirmed(band, turn) else None
+        for band, turn in turns.items()
+    }
+
+
+def _net_direction(first: Night, last: Night) -> str:
+    if _really_above(last, first):
+        return "brightening"
+    return "fading" if _really_above(first, last) else "steady"
+
+
+def band_trends(rows_by_band: dict[str, list[dict]]) -> list[dict]:
+    """How each band moved, blue to infrared. A band seen on one night has no trend.
+
+    peaked, dipped: a confirmed turn. varied: both kinds confirmed. unclear: there are
+    unconfirmed signs of a turn that the first and last nights do not explain away.
+    Otherwise those two nights decide between brightening, fading and steady.
+    Fluxes are compared as they are: also below zero, higher is brighter.
+    """
+    nights: dict[str, list[Night]] = {}
+    for band in sorted(rows_by_band, key=_band_order):
+        by_night: dict[date, list[dict]] = defaultdict(list)
+        for row in rows_by_band[band]:
+            by_night[observing_night(row["r:midpointMjdTai"])].append(row)
+        if len(by_night) > 1:
+            nights[band] = [
+                (night, _median_with_error(by_night[night])) for night in sorted(by_night)
+            ]
+
+    peaks = {band: _find_turn(own, _is_peak, max) for band, own in nights.items()}
+    dips = {band: _find_turn(own, _is_dip, min) for band, own in nights.items()}
+    confirmed_peaks = _confirm_across_bands(peaks)
+    confirmed_dips = _confirm_across_bands(dips)
+    return [
+        _band_trend(
+            band, own[0], own[-1], confirmed_peaks[band], confirmed_dips[band],
+            has_peak_signs=peaks[band] is not None, has_dip_signs=dips[band] is not None,
+        )
+        for band, own in nights.items()
+    ]
+
+
+def _band_trend(
+    band: str, first: Night, last: Night, peak: Optional[Night], dip: Optional[Night],
+    *, has_peak_signs: bool, has_dip_signs: bool,
+) -> dict:
+    turn = None
+    if peak and dip:
+        direction = "varied"
+    elif peak:
+        direction, turn = "peaked", peak
+    elif dip:
+        direction, turn = "dipped", dip
+    else:
+        direction = _net_direction(first, last)
+        # An unconfirmed bump on the way down is still a fall, and the reverse.
+        explained = (
+            (direction == "fading" and not has_dip_signs)
+            or (direction == "brightening" and not has_peak_signs)
+        )
+        if (has_peak_signs or has_dip_signs) and not explained:
+            direction = "unclear"
+
+    first_flux, last_flux = first[1][0], last[1][0]
+    # One percentage cannot describe a turn, or a change that is not certain.
     has_percent = (
-        direction in ("brightening", "fading", "steady") and first[0] > 0 and last[0] > 0
+        direction in ("brightening", "fading", "steady") and first_flux > 0 and last_flux > 0
     )
     trend = {
         "band": band,
         "direction": direction,
         "percent_change": (
-            round(100 * (last[0] - first[0]) / first[0], 1) if has_percent else None
+            round(100 * (last_flux - first_flux) / first_flux, 1) if has_percent else None
         ),
-        "first_night": first_night.isoformat(),
-        "last_night": last_night.isoformat(),
-        "first_flux_ujy": round(first[0], 4),
-        "last_flux_ujy": round(last[0], 4),
+        "first_night": first[0].isoformat(),
+        "last_night": last[0].isoformat(),
+        "first_flux_ujy": round(first_flux, 4),
+        "last_flux_ujy": round(last_flux, 4),
     }
     if turn:
         trend["turn_night"] = turn[0].isoformat()
@@ -344,10 +423,7 @@ def build_history(rows: list[dict]) -> dict:
         ],
         "not_comparable": not_comparable,
         "unusable": unusable,
-        "trends": [
-            trend for band in sorted(by_band, key=_band_order)
-            if (trend := band_trend(band, by_band[band])) is not None
-        ],
+        "trends": band_trends(by_band),
     }
 
 

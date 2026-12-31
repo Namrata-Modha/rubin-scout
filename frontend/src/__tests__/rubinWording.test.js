@@ -199,7 +199,9 @@ describe('a change of direction', () => {
   it.each([
     ['a dip', { r: ['dipped'] }],
     ['both ways', { r: ['varied'] }],
-    ['a peak and a fade', { g: ['peaked'], r: ['fading', -40] }],
+    ['a peak, a fade and a rise', { g: ['peaked'], r: ['fading', -40], i: UP }],
+    ['a peak and an unclear filter', { g: ['peaked'], r: ['unclear'] }],
+    ['a peak, a fade and an unclear filter', { g: ['peaked'], r: ['fading', -40], i: ['unclear'] }],
     ['a peak and no change', { g: ['peaked'], r: ['steady', 2] }],
     ['a peak and a dip', { g: ['peaked'], r: ['dipped'] }],
     ['no change and a dip', { g: ['steady', 1], r: ['dipped'] }],
@@ -211,6 +213,48 @@ describe('a change of direction', () => {
     expect(everything(w)).not.toMatch(/No clear change/);
     const old = historyWith(moves, { first: '2026-05-02T05:00:00Z', last: '2026-07-01T05:00:00Z' });
     expect(words(alertWith(), old).chart.text).toBe('Its brightness went up and down, so there is no single direction.');
+  });
+
+  const DOWN = ['fading', -40, 14, 10];
+
+  it('says fading after a peak when the other filters only faded', () => {
+    const w = words(alertWith(), peakedHistory({ r: '2026-12-14' }, { i: DOWN, z: DOWN }));
+    expect(w.lead[0]).toBe('Something in Fornax is fading in every filter that can be compared fairly.');
+    expect(w.chart.title).toBe('Fading after a peak');
+    expect(w.chart.text).toBe(
+      'In red, the brightest night was around December 15 and it has faded since. The other filters show only fading.',
+    );
+    const apart = words(alertWith(), peakedHistory({ g: '2026-12-01', r: '2026-12-14' }, { z: DOWN }));
+    expect(apart.chart.text).toBe('In green and red, it has faded since its brightest night. The other filter shows only fading.');
+  });
+
+  it('puts fading after a peak in the past, and never calls a loss extra light', () => {
+    const range = { first: '2026-05-02T05:00:00Z', last: '2026-07-01T05:00:00Z' };
+    const old = words(alertWith(), peakedHistory({ r: '2026-06-01' }, { i: DOWN }, range));
+    expect(old.lead[0]).toBe('Something in Fornax faded in every filter that can be compared fairly.');
+    expect(old.chart.title).toBe('Faded after a peak');
+    expect(old.chart.text).toBe('In red, the brightest night was around June 2 and it faded after that. The other filter showed only fading.');
+
+    const below = peakedHistory({ r: '2026-12-14' }, { i: DOWN });
+    below.points = below.points.map((p) => ({ ...p, flux_ujy: p.flux_ujy - 40 }));
+    const w = words(alertWith({ flux: -31113 }), below);
+    expect(w.lead[0]).toBe("Something in Fornax is fainter than in Rubin's older photo, and is fading in every filter that can be compared fairly.");
+    expect(everything(w)).not.toMatch(/extra light/i);
+  });
+
+  it.each([
+    ['alone', { i: ['unclear'] }],
+    ['beside a fade', { r: ['fading', -40], i: ['unclear'] }],
+    ['beside no change', { r: ['steady', 2], i: ['unclear'] }],
+  ])('claims nothing for an unclear filter %s', (_, moves) => {
+    for (const [flux, side] of [[5, 'brighter'], [-5, 'fainter']]) {
+      const w = words(alertWith({ flux }), historyWith(moves));
+      expect(w.lead[0]).toBe(`Something in Fornax is ${side} than in Rubin's older photo.`);
+      expect(w.chart.title).toBe('Brightness over time');
+      expect(w.chart.text).toBe('There are signs of a change, but not enough sightings to be sure of the direction.');
+    }
+    const old = historyWith(moves, { first: '2026-05-02T05:00:00Z', last: '2026-07-01T05:00:00Z' });
+    expect(words(alertWith(), old).chart.text).toBe('There were signs of a change, but not enough sightings to be sure of the direction.');
   });
 
   it('never calls a turn below zero extra light', () => {
