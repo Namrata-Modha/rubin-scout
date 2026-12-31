@@ -193,6 +193,8 @@ export default function AskWidget() {
   return (
     <>
       {/* ── Floating toggle button ─────────────────────────────────────── */}
+      {/* Hidden below 768px while the chat is open: it would cover Send, and the
+          panel has its own Close button. */}
       <button
         onClick={() => setOpen((v) => !v)}
         aria-label={open ? "Close knowledge assistant" : "Open knowledge assistant"}
@@ -204,7 +206,7 @@ export default function AskWidget() {
           shadow-lg shadow-cosmos-900/60
           transition-all duration-200
           ${open
-            ? "bg-white/10 border border-white/20 text-white/60 hover:bg-white/15"
+            ? "bg-white/10 border border-white/20 text-white/60 hover:bg-white/15 max-md:hidden"
             : "bg-cosmos-600 hover:bg-cosmos-500 text-white"
           }
         `}
@@ -223,9 +225,11 @@ export default function AskWidget() {
             /* mobile: bottom sheet — full width, ~88vh */
             bottom-0 left-0 right-0 rounded-t-2xl
             h-[88svh]
-            /* desktop 640px+: docked panel above button, capped to viewport */
-            sm:bottom-20 sm:right-4 sm:left-auto sm:rounded-2xl
-            sm:w-[360px] sm:h-[520px] sm:max-h-[calc(100svh-6rem)]
+            /* below 768px: never reaches under the site header (57px with its border) */
+            max-sm:max-h-[calc(100%-57px)] sm:max-md:max-h-[calc(100%-1rem-57px)]
+            /* 640px+: docked panel, above the button from 768px, capped to viewport */
+            sm:bottom-4 md:bottom-20 sm:right-4 sm:left-auto sm:rounded-2xl
+            sm:w-[360px] sm:h-[520px] md:max-h-[calc(100svh-6rem)]
           `}
         >
           {/* Header */}

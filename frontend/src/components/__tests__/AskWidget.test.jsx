@@ -63,3 +63,15 @@ describe('AskWidget privacy notice', () => {
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
   });
 });
+
+// On phones the round button is hidden while the chat is open, so this is the
+// only button that closes it. The layout itself is checked in a real browser.
+describe('AskWidget close button', () => {
+  it('closes the chat from inside the panel', () => {
+    render(<AskWidget />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open knowledge assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open knowledge assistant' })).toBeInTheDocument();
+  });
+});
