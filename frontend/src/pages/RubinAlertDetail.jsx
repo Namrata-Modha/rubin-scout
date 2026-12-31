@@ -6,7 +6,7 @@ import RubinTechnicalDetails from "../components/RubinTechnicalDetails";
 import { getSourceInfo } from "../components/SourceBadge";
 import { getRubinHistory, rubinImageUrl, rubinSkyUrl } from "../lib/api";
 import { formatTimeSince } from "../lib/cosmos";
-import { rubinWording } from "../lib/rubinWording";
+import { rubinWording, scorePercent } from "../lib/rubinWording";
 
 const ORANGE = "#ffab5c";
 const PERIWINKLE = "#91a7ff";
@@ -195,17 +195,17 @@ function Scores({ scores, ending }) {
       <Heading>What the software thinks</Heading>
       <div className="mt-4 space-y-5">
         {scores.map((score) => {
-          const percent = Math.min(Math.max(score.value * 100, 0), 100);
+          const value = Math.min(Math.max(score.value, 0), 1);
           return (
             <div key={score.key}>
               <p className="flex items-baseline justify-between gap-4 text-white/90">
                 <span>{score.plainLabel}</span>
-                <span className="font-semibold">{percent.toFixed(1)}%</span>
+                <span className="whitespace-nowrap font-semibold">{scorePercent(value)}</span>
               </p>
               <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/[0.12]" aria-hidden="true">
                 <div
                   className="h-full rounded-full"
-                  style={{ width: `${percent}%`, background: score.key === "cats" ? PERIWINKLE : ORANGE }}
+                  style={{ width: `${value * 100}%`, background: score.key === "cats" ? PERIWINKLE : ORANGE }}
                 />
               </div>
               {score.hint && <p className="mt-1.5 text-sm leading-relaxed text-white/70">{score.hint}</p>}

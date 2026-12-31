@@ -1,6 +1,6 @@
 import { getSourceInfo } from "./SourceBadge";
 import { formatUtcTimestamp, getClassInfo } from "../lib/cosmos";
-import { bandName } from "../lib/rubinWording";
+import { bandName, scorePercent } from "../lib/rubinWording";
 
 /** Label, value and an optional note. A row whose value is missing is left out. */
 function Rows({ title, rows, children }) {
@@ -92,7 +92,7 @@ export default function RubinTechnicalDetails({ data, externalId, history, compa
         {data.classifier_scores?.length > 0 && (
           <Rows
             title="Fink LSST classifiers"
-            rows={data.classifier_scores.map((s) => [s.label, fixed(s.value * 100, 1, "%")])}
+            rows={data.classifier_scores.map((s) => [s.label, s.value == null ? null : scorePercent(s.value)])}
           >
             <p className="mt-2 text-sm leading-relaxed text-white/70">
               Only the classifiers Fink ran on this alert are shown. Rubin has no kilonova or

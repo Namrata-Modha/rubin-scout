@@ -27,7 +27,7 @@ const detail = (extra = {}) => ({
   coords: { ra: 53.67592, dec: -31.88111, jd: 2461403.61475, mjd: 61403.11475 },
   brightness: {
     flux_njy: 18107.24, flux_err_njy: 186.34, band: 'i (near-infrared)', snr: 96.21,
-    snr_explanation: 'Overwhelmingly significant.', magnitude: 20.7553, trend: 'brightening',
+    snr_explanation: 'Far above random noise.', magnitude: 20.7553, trend: 'brightening',
     explanation: 'Brighter than the reference image. Magnitude runs backwards.',
   },
   quality: { reliability: 0.9987, reliability_version: '0.3', hint: 'Not given a verdict label.' },
@@ -117,6 +117,18 @@ describe('the page', () => {
     expect(screen.queryByRole('link', { name: /TNS/ })).toBeNull();
   });
 
+  it('never rounds a score to certainty, on the page or in its details', async () => {
+    answers[ID] = detail({ classifier_scores: [
+      { key: 'cats', label: 'CATS classifier confidence', value: 0.9999963 },
+      { key: 'early_snia', label: 'Early Type Ia', value: 0.0002 },
+    ] });
+    open();
+    await screen.findByRole('heading', { name: 'What the software thinks' });
+    expect(screen.getAllByText('over 99.9%')).toHaveLength(2);
+    expect(screen.getAllByText('under 0.1%')).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/100\.0%|\b0\.0%/);
+  });
+
   it('writes a sentence instead of a chart for one sighting', async () => {
     answers[`${ID}/history`] = history({ total_sightings: 1, points: [history().points[1]], not_comparable: 0, trends: [] });
     open();
@@ -136,6 +148,7 @@ describe('nothing the old page showed is gone', () => {
   // What the page at 417b608 showed for such an alert, tooltips included. Compared
   // with that page's own output on three real alerts on 2026-12-30: only labels
   // were reworded, such as "those bars are absent" to "those scores are absent".
+  // The noise sentence was reworded later: it claimed "a real change".
   const OLD_TEXT = [
     'Known TNS Counterpart', '🏷️', 'Already listed in TNS when the alert was sent (Fink/LSST)',
     'The IAU Transient Name Server (TNS) already listed a counterpart for this alert',
@@ -144,7 +157,7 @@ describe('nothing the old page showed is gone', () => {
     'Observed (MJD)', '61403.1148', 'JD', '2461403.615', 'Filter band', 'i (near-infrared)', 'Which filter caught it',
     'Magnitude (AB)', '20.76', 'lower', 'Difference flux', '18107.2 nJy', '± 186.3 nJy',
     'Signal-to-noise', '96.2σ', 'How far above the noise',
-    'Brighter than the reference image. Magnitude runs backwards.', 'Overwhelmingly significant.',
+    'Brighter than the reference image. Magnitude runs backwards.', 'Far above random noise.',
     'Detection quality', 'Reliability', 'v0.3', '0.999', 'Not given a verdict label.',
     'Fink LSST classifiers', 'Only the classifiers Fink ran on this alert are shown.',
     'CATS classifier confidence', 'The CATS hint.', '99.9%', 'SuperNNova: supernova vs other', 'The SNN hint.', '2.0%',

@@ -253,16 +253,20 @@ def _lsst_band_label(band: str | None) -> str | None:
 
 
 def _snr_explanation(snr: float | None) -> str | None:
-    """Plain-English reading of a signal-to-noise ratio."""
+    """Plain-English reading of a signal-to-noise ratio.
+
+    It only says how far the signal is above random noise. A flaw in an image can
+    score high too, so none of these may say that the detection is real.
+    """
     if snr is None:
         return None
     if snr >= 20:
-        return "Overwhelmingly significant — a real change, not noise."
+        return "Far above random noise."
     if snr >= 10:
-        return "A strong, confident detection."
+        return "Well above random noise."
     if snr >= 5:
-        return "A solid detection, above the usual reporting threshold."
-    return "A marginal detection — treat with caution."
+        return "Above random noise, and above the usual reporting threshold."
+    return "Close to random noise, so treat it with caution."
 
 
 def _format_xm_value(value, key: str, unit: str | None = None) -> str | None:

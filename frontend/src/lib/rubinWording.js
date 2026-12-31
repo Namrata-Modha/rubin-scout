@@ -281,6 +281,14 @@ const SCORE_LABELS = {
 };
 const SCORE_ORDER = Object.keys(SCORE_LABELS);
 
+/** A score from 0 to 1 as a percentage that never rounds to a certainty it is not. */
+export function scorePercent(value) {
+  const text = `${(value * 100).toFixed(1)}%`;
+  if (value < 1 && text === "100.0%") return "over 99.9%";
+  if (value > 0 && text === "0.0%") return "under 0.1%";
+  return text;
+}
+
 function oneSignificantFigure(value) {
   return Number(value.toPrecision(1)).toLocaleString("en-US");
 }
