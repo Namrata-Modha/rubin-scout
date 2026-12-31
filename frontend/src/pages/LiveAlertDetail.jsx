@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import CosmicAnimation from "../components/CosmicAnimation";
 import SourceBadge, { getSourceInfo } from "../components/SourceBadge";
+import RubinAlertDetail from "./RubinAlertDetail";
 import { getLiveAlertDetail } from "../lib/api";
 import { getClassInfo, formatTimeSince } from "../lib/cosmos";
 
@@ -311,165 +312,14 @@ function ZtfDetail({ data }) {
 }
 
 
-// ── Rubin/LSST detail body ────────────────────────────────────
-// Every section is driven by what the backend returned. Sections with no LSST
-// analogue — ZTF's kilonova and SLSN bars, its host-context block — are absent
-// from the payload entirely and so never render as empty dashes.
-
-function LsstDetail({ data }) {
-  const coords = data.coords ?? {};
-  const b = data.brightness ?? {};
-  const quality = data.quality;
-  const scores = data.classifier_scores ?? [];
-  const xm = data.crossmatch ?? [];
-
-  const fluxCard = (
-    <FactCard
-      label="Difference flux"
-      value={b.flux_njy != null ? `${b.flux_njy.toFixed(1)} nJy` : "—"}
-      detail={b.flux_err_njy != null ? `± ${b.flux_err_njy.toFixed(1)} nJy` : undefined}
-      mono
-    />
-  );
-  const snrCard = (
-    <FactCard
-      label="Signal-to-noise"
-      value={b.snr != null ? `${b.snr.toFixed(1)}σ` : "—"}
-      detail="How far above the noise"
-      mono
-    />
-  );
-
-  return (
-    <>
-      {/* Quick facts */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {data.constellation && (
-          <FactCard
-            label="Direction"
-            value={data.constellation}
-            detail={`RA ${(coords.ra ?? data.ra)?.toFixed(4)}°`}
-          />
-        )}
-        <FactCard
-          label="Declination"
-          value={`${(coords.dec ?? data.dec)?.toFixed(4)}°`}
-          detail="South is negative"
-          mono
-        />
-        <FactCard
-          label="Observed (MJD)"
-          value={coords.mjd?.toFixed(4) ?? "—"}
-          detail={coords.jd ? `JD ${coords.jd.toFixed(3)}` : undefined}
-          mono
-        />
-        <FactCard label="Filter band" value={b.band ?? "—"} detail="Which filter caught it" />
-      </div>
-
-      {/* Brightness — Rubin reports flux, not magnitude */}
-      <Section title="Brightness">
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          {b.magnitude != null ? (
-            <FactCard
-              label="Magnitude (AB)"
-              value={b.magnitude.toFixed(2)}
-              detail="Brightness — lower = brighter"
-              mono
-            />
-          ) : (
-            <FactCard
-              label="Change vs. reference"
-              value={b.trend === "fading" ? "Fading" : "—"}
-              detail="No magnitude — see below"
-            />
-          )}
-          {fluxCard}
-          {snrCard}
-        </div>
-        {b.explanation && (
-          <p className="text-[11px] text-white/40 mt-3 leading-relaxed">{b.explanation}</p>
-        )}
-        {b.snr_explanation && (
-          <p className="text-[11px] text-white/30 mt-1 leading-relaxed">{b.snr_explanation}</p>
-        )}
-      </Section>
-
-      {/* Detection quality */}
-      {quality && (
-        <Section title="Detection quality">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-xs text-white/50">
-              Reliability
-              {quality.reliability_version && (
-                <span className="ml-1 text-white/25 text-[10px]">
-                  v{quality.reliability_version}
-                </span>
-              )}
-            </span>
-            <span className="text-sm font-mono text-white/60">
-              {quality.reliability.toFixed(3)}
-            </span>
-          </div>
-          <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
-            <div
-              className="h-full rounded-full"
-              style={{
-                width: `${Math.min(Math.max(quality.reliability * 100, 0), 100)}%`,
-                background: "#ff922b",
-                opacity: 0.75,
-              }}
-            />
-          </div>
-          {quality.hint && (
-            <p className="text-[11px] text-white/30 mt-2 leading-relaxed">{quality.hint}</p>
-          )}
-        </Section>
-      )}
-
-      {/* Classifier scores — only the ones Fink actually ran */}
-      {scores.length > 0 && (
-        <Section title="Fink LSST classifiers">
-          <p className="text-[11px] text-white/25 mb-4 -mt-2 leading-relaxed">
-            Only the classifiers Fink ran on this alert are shown. Rubin has no kilonova or
-            superluminous-supernova model, so those bars are absent rather than empty.
-          </p>
-          <div className="space-y-4">
-            {scores.map((sc) => (
-              <ScoreBar
-                key={sc.key}
-                label={sc.label}
-                hint={sc.hint}
-                value={sc.value}
-                color="#ff922b"
-              />
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {/* Catalog cross-match — per-catalog f:xm_* fields */}
-      {xm.length > 0 && (
-        <Section title="Catalog cross-match">
-          <div className="space-y-2 text-sm">
-            {xm.map((m) => (
-              <div
-                key={m.key}
-                className="flex items-start justify-between gap-4 py-1.5 border-b border-white/[0.04] last:border-0"
-              >
-                <span className="text-white/35 shrink-0">{m.label}</span>
-                <span className="text-right font-mono text-[12px] text-white/70">{m.value}</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
-    </>
-  );
-}
-
-
+// Keyed on the ID, so moving to another alert starts empty: nothing of the previous
+// one is shown, and a late answer for it is dropped.
 export default function LiveAlertDetail() {
   const { externalId } = useParams();
+  return <LiveAlert key={externalId} externalId={externalId} />;
+}
+
+function LiveAlert({ externalId }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -511,12 +361,13 @@ export default function LiveAlertDetail() {
     );
   }
 
+  if (data.alert_type === "lsst_fink") {
+    return <RubinAlertDetail externalId={externalId} data={data} />;
+  }
+
   const info = getClassInfo(data.classification);
-  const isLsst = data.alert_type === "lsst_fink";
   const source = getSourceInfo(data.alert_type);
-  // CosmicAnimation is keyed on ZTF's class strings; LSST uses tag names, so
-  // it simply does not apply there.
-  const animKey = isLsst ? null : (FINK_TO_ANIM[data.classification] ?? null);
+  const animKey = FINK_TO_ANIM[data.classification] ?? null;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -542,18 +393,12 @@ export default function LiveAlertDetail() {
             <h1 className="text-2xl font-semibold text-white/90 mt-2">{info.name}</h1>
             <p className="text-white/50 mt-1">{info.short}</p>
 
-            {/* Survey object ID — label and portal both follow the survey */}
+            {/* Survey object ID */}
             {data.object_id && (
               <div className="flex items-center gap-2 mt-3">
-                <span className="text-xs text-white/25">
-                  {isLsst ? "Rubin object" : "ZTF ID"}
-                </span>
+                <span className="text-xs text-white/25">ZTF ID</span>
                 <a
-                  href={
-                    isLsst
-                      ? `https://lsst.fink-portal.org/${data.object_id}`
-                      : `https://fink-portal.org/${data.object_id}`
-                  }
+                  href={`https://fink-portal.org/${data.object_id}`}
                   target="_blank"
                   rel="noopener"
                   className="text-xs font-mono text-cosmos-400 hover:text-cosmos-300 flex items-center gap-1 transition-colors"
@@ -597,20 +442,14 @@ export default function LiveAlertDetail() {
       {/* Cosmic animation */}
       {animKey && <CosmicAnimation classification={animKey} />}
 
-      {isLsst ? (
-        <LsstDetail data={data} />
-      ) : (
-        <ZtfDetail data={data} />
-      )}
+      <ZtfDetail data={data} />
 
       {/* Footer */}
       <p className="text-[10px] text-white/20 text-center py-4">
         Alert data from the Fink broker (Möller et al. 2021, MNRAS 501, 3272), processing the{" "}
         {source.fullName} alert stream.{" "}
-        {isLsst
-          ? "Classifications by Fink's CATS and SuperNNova models."
-          : "Classifications by SuperNNova and Fink random-forest pipelines."}{" "}
-        External ID ({isLsst ? "diaSourceId" : "candid"}) {externalId}.
+        Classifications by SuperNNova and Fink random-forest pipelines. External ID (candid){" "}
+        {externalId}.
       </p>
     </div>
   );

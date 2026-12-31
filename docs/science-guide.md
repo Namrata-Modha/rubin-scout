@@ -16,7 +16,7 @@ How Rubin Scout processes astronomical data, what cross-matching it performs, an
 
 **Is Rubin Scout affiliated with the Rubin Observatory?** No. Rubin Scout is not affiliated with the Vera C. Rubin Observatory. It is an independent open-source project that uses publicly available data, including Rubin alerts passed on by the Fink broker.
 
-**What data sources does Rubin Scout use?** The IAU Transient Name Server (reported discoveries), ALeRCE (machine-learning classifications and ZTF light curves), the Fink broker (ZTF alerts daily, and Rubin/LSST alerts every 15 minutes with a delay of at least 45 minutes), GWOSC (gravitational wave events), SIMBAD (catalog cross-matches), the Legacy Survey (sky images) and CHIME/FRB (fast radio bursts).
+**What data sources does Rubin Scout use?** The IAU Transient Name Server (reported discoveries), ALeRCE (machine-learning classifications and ZTF light curves), the Fink broker (ZTF alerts daily, and Rubin/LSST alerts every 15 minutes with a delay of at least 45 minutes), GWOSC (gravitational wave events), SIMBAD (catalog cross-matches), the Legacy Survey and Digitized Sky Survey (sky images) and CHIME/FRB (fast radio bursts).
 
 **What can't the site do yet?** It cannot search for optical counterparts of gravitational wave events: no skymaps are ingested yet, so that search returns HTTP 422 for every event. It is not real-time; it checks its sources on a schedule, and Rubin alerts appear about 45 to 60 minutes after observation at the earliest. It does not classify objects itself, and Rubin alerts have no kilonova or superluminous-supernova tag. Catalog matches are by position only.
 
@@ -134,12 +134,34 @@ Rubin Observatory's alerts reach Rubin Scout through a separate Fink deployment 
 
 **No kilonova or SLSN.** LSST has no kilonova or superluminous-supernova tag or score, so those never appear for Rubin alerts.
 
+**The three images.** Rubin finds changes by subtraction. It takes a new photo, subtracts an older photo of the same spot, and looks at what is left. The alert page shows all three, exactly as Rubin made them:
+- **New photo:** the one that set off the alert.
+- **Older photo:** what the spot looked like before. It is built from earlier Rubin images and is also called the template or reference image.
+- **What is left:** the difference. A bright spot is light that was not in the older photo. A dark spot means the object is fainter now than it was then.
+
+The squares are Rubin's real pixels, about 0.2 arcseconds each. Each image is brightened separately, so shapes can be compared but brightness cannot. The wide star field at the top is not from Rubin. It comes from the Digitized Sky Survey, a much older survey, so the alert itself is usually not visible in it.
+
+**Why some sightings are left out.** Rubin's brightness numbers say how much brighter or fainter something is than in the older photo. Rubin sometimes replaces that older photo. A number measured against the old one and a number measured against its replacement cannot be compared, just as two heights cannot be compared when each was measured from a different floor. So for each filter the chart shows only the sightings that used the same older photo as the newest sighting. For sightings before about mid-November 2026, Fink did not record which photo was used, so they are left out too. The page says how many are missing.
+
+**Fading, brightening or turning.** The page says "fading" or "brightening" only when every filter that can be judged agrees. It compares the first night with the last night. Then it checks every night in between for a peak (brighter than both ends) or a dip (fainter than both ends). A change counts only when it is more than 3 times its measurement error and more than 10%.
+
+One odd night can be a measurement problem, so a turn has to be confirmed. It is confirmed when the same filter shows it on two or more nights, when one night shows it very strongly (more than 5 times the error and more than 25%), or when another filter shows the same kind of turn within 3 days. The 5 and the 25% are our own choice from a sample of real objects, not a published standard.
+- **Brightened, then started to fade:** at least one filter has a confirmed peak, and all the others only brightened.
+- **Fading after a peak:** at least one filter has a confirmed peak, and all the others only faded.
+- **Up and down, no single direction:** any other mix with a confirmed turn.
+- **Signs of a change, but not clear enough:** there is a possible turn that is not confirmed, and the first and last nights do not settle the direction.
+
+A small unconfirmed bump in a filter that clearly faded overall does not change "fading", and the page does not mention the bump.
+
+**What this can get wrong.** The errors Rubin reports may be too small, so a false turn is still possible. A turn smaller than the limits is missed, and so is a peak between nights when Rubin did not look. Nothing is known from before the first sighting that can be compared fairly. A filter that Rubin used for only a small part of the time counts as much as the others, so it can hide a direction that the others agree on. The page does not say what the object is.
+
 **What the detail page shows.** Each section appears only when there is data for it:
-- **Direction, declination, observation time and filter band**, with the constellation. The constellation is worked out on the server from the object's RA and Dec using the 88 official IAU constellation boundaries (via astropy), and a position extremely close to a border can fall in the neighbouring constellation.
-- **Brightness:** an AB magnitude when the difference flux is positive, the difference flux in nanojanskys, and the signal-to-noise ratio. A negative difference flux means the source is fainter than the reference image, so it has no magnitude and is shown as fading.
-- **Detection quality:** Rubin's reliability score, with its version.
-- **Fink LSST classifiers:** only the classifiers Fink actually ran. These are the CATS confidence, SuperNNova supernova-versus-other and early Type Ia. A CATS score is hidden when CATS did not run, and its class number is never shown.
-- **Catalog cross-match:** only the catalogs that returned a value, such as SIMBAD type, TNS name and type, Gaia, Legacy Survey, VSX and host-galaxy fields. The Mangrove angular-distance field is hidden because its unit is unconfirmed.
+- **Name and summary:** the TNS name if the alert had one, otherwise the name of the Fink selection, with one or two sentences and the constellation. The constellation is worked out on the server from the object's RA and Dec using the 88 official IAU constellation boundaries (via astropy), and a position extremely close to a border can fall in the neighbouring constellation.
+- **Images:** the star field and Rubin's three images. They are fetched from CDS and Fink when the page is opened, so they can be missing when those services do not answer.
+- **Brightness chart:** the sightings that can be compared fairly, in microjanskys, with a colour and a marker shape for each filter. Higher is brighter, and below zero is fainter than in the older photo.
+- **What the software thinks:** only the classifiers Fink actually ran. These are the CATS confidence, SuperNNova supernova-versus-other and early Type Ia. A CATS score is hidden when CATS did not run, and its class number is never shown. The scores are not proof: only a spectrum can confirm a type.
+- **To put it in scale:** how faint the extra light is next to the faintest star visible to the eye (taken as magnitude 6), and how far the change stands above the noise.
+- **All the technical details**, closed until opened: position, observation time and filter band; an AB magnitude when the difference flux is positive, the difference flux in nanojanskys and the signal-to-noise ratio; Rubin's reliability score, with its version; every catalog that returned a value, such as SIMBAD type, TNS name and type, Gaia, Legacy Survey, VSX and host-galaxy fields; and a table of the sightings in the chart. A negative difference flux means the source is fainter than the reference image, so it has no magnitude. The Mangrove angular-distance field is hidden because its unit is unconfirmed.
 
 Alerts only exist while Rubin is observing. After the July 2026 storm closure, alerts resumed on 2026-10-30 (see `lsst-ingestion-recovery.md`). Between then and late December 2026 many Rubin alerts were never stored, because they were requested before they had reached Fink. Those have not been recovered.
 

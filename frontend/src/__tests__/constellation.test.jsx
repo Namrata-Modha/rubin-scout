@@ -22,6 +22,9 @@ vi.mock('../lib/api', () => ({
   getLiveAlertDetail: vi.fn(),
   getLiveAlerts: vi.fn(),
   getLiveClassifications: vi.fn(),
+  getRubinHistory: () => new Promise(() => {}),
+  rubinImageUrl: () => '',
+  rubinSkyUrl: () => '',
 }));
 // Heavy, and nothing to do with the label.
 vi.mock('../components/SkyMap', () => ({ default: () => null }));

@@ -6,21 +6,30 @@ Routes:
   GET /api/alerts/live/classifications       Distinct classification values + row counts
   GET /api/alerts/live/status                Per active source: last ingested, last checked, 24h count
   GET /api/live-alerts/live/{external_id}    Single alert detail with parsed raw_payload fields
+
+For Rubin alerts only, fetched on demand from Fink or CDS and never stored:
+  GET /api/live-alerts/live/{external_id}/images/{kind}  Rubin's science, template or difference image
+  GET /api/live-alerts/live/{external_id}/sky            Star field around it, from an older sky survey
+  GET /api/live-alerts/live/{external_id}/history        Brightness history that can be compared fairly
 """
 
+import logging
 import math
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Awaitable, Literal, NamedTuple, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.enrichment import rubin_lookups
 from app.models.models import AlertLive, AlertSource, IngestionLog
 from app.security import limiter
 from app.utils.alert_payload import is_absent_xm_string
 from app.utils.constellations import add_constellation, constellation_of
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/alerts", tags=["live-alerts"])
 detail_router = APIRouter(prefix="/api/live-alerts", tags=["live-alerts"])
@@ -244,16 +253,20 @@ def _lsst_band_label(band: str | None) -> str | None:
 
 
 def _snr_explanation(snr: float | None) -> str | None:
-    """Plain-English reading of a signal-to-noise ratio."""
+    """Plain-English reading of a signal-to-noise ratio.
+
+    It only says how far the signal is above random noise. A flaw in an image can
+    score high too, so none of these may say that the detection is real.
+    """
     if snr is None:
         return None
     if snr >= 20:
-        return "Overwhelmingly significant — a real change, not noise."
+        return "Far above random noise."
     if snr >= 10:
-        return "A strong, confident detection."
+        return "Well above random noise."
     if snr >= 5:
-        return "A solid detection, above the usual reporting threshold."
-    return "A marginal detection — treat with caution."
+        return "Above random noise, and above the usual reporting threshold."
+    return "Close to random noise, so treat it with caution."
 
 
 def _format_xm_value(value, key: str, unit: str | None = None) -> str | None:
@@ -308,13 +321,13 @@ def _extract_lsst_fields(p: dict) -> dict:
     if magnitude is not None:
         brightness["trend"] = "brightening"
         brightness["explanation"] = (
-            "Brighter than the reference image. Magnitude runs backwards — "
+            "Brighter than the reference image. Magnitude runs backwards: "
             "a lower number means a brighter source."
         )
     elif flux is not None:
         brightness["trend"] = "fading"
         brightness["explanation"] = (
-            "Fading — currently dimmer than the reference image. Rubin "
+            "Fading: currently dimmer than the reference image. Rubin "
             "measures the difference between the two, which can be negative, "
             "and a negative difference has no magnitude."
         )
@@ -523,3 +536,127 @@ async def get_live_alert_detail(
         "oid": row.oid,
         **payload_fields,
     }
+
+
+# ---------------------------------------------------------------------------
+# Rubin images, star field and history: read from outside services on demand
+# ---------------------------------------------------------------------------
+
+# One page view asks for three images, one star field and one history, so these
+# limits all allow 60 alert pages a minute for one address, as many as the detail
+# route does. They are never what stops a visitor first.
+IMAGES_LIMIT = "180/minute"
+SKY_LIMIT = "60/minute"
+HISTORY_LIMIT = "60/minute"
+
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+class _RubinAlert(NamedTuple):
+    source_id: str
+    object_id: str | None
+    ra: float | None
+    dec: float | None
+
+
+async def _load_rubin_alert(external_id: str, db: AsyncSession) -> _RubinAlert:
+    """The stored IDs and position of a Rubin alert, or 404. ZTF alerts are 404.
+
+    Closes the session before returning, so its connection goes back to the pool
+    and is not held while an outside service answers.
+    """
+    row = (
+        await db.execute(
+            select(
+                AlertLive.external_id,
+                AlertLive.raw_payload["r:diaObjectId"].astext.label("object_id"),
+                AlertLive.ra,
+                AlertLive.dec,
+            ).where(
+                AlertLive.external_id == external_id,
+                AlertLive.alert_type == "lsst_fink",
+            )
+        )
+    ).one_or_none()
+    await db.close()
+    if row is None:
+        raise HTTPException(404, detail="Rubin alert not found", headers=_NO_STORE)
+    return _RubinAlert(row.external_id, row.object_id, row.ra, row.dec)
+
+
+def _not_available(what: str) -> HTTPException:
+    return HTTPException(404, detail=f"No {what} is available for this alert", headers=_NO_STORE)
+
+
+async def _or_502(lookup: Awaitable, what: str, alert: _RubinAlert):
+    """The lookup's result, or a 502 with the reason in our log only."""
+    try:
+        return await lookup
+    except rubin_lookups.UpstreamError as exc:
+        logger.warning("Rubin alert %s: %s failed: %s", alert.source_id, what, exc)
+        raise HTTPException(
+            502, detail=f"The {what} could not be loaded right now", headers=_NO_STORE
+        ) from exc
+
+
+async def _image_response(lookup: Awaitable, what: str, alert: _RubinAlert) -> Response:
+    try:
+        content, media_type = await _or_502(lookup, what, alert)
+    except rubin_lookups.ImageNotAvailable as exc:
+        logger.info("Rubin alert %s: no %s: %s", alert.source_id, what, exc)
+        raise _not_available(what) from exc
+    return Response(
+        content, media_type=media_type, headers={"Cache-Control": "public, max-age=86400"}
+    )
+
+
+@detail_router.get("/live/{external_id}/images/{kind}")
+@limiter.limit(IMAGES_LIMIT)
+async def get_rubin_image(
+    external_id: str,
+    kind: Literal["science", "template", "difference"],
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """One of Rubin's own images of the alert: the new photo, the older photo it
+    was compared with, or the difference between them."""
+    alert = await _load_rubin_alert(external_id, db)
+    return await _image_response(
+        rubin_lookups.fetch_rubin_image(alert.source_id, kind), f"{kind} image", alert
+    )
+
+
+@detail_router.get("/live/{external_id}/sky")
+@limiter.limit(SKY_LIMIT)
+async def get_rubin_sky(
+    external_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """The stars around the alert in the Digitized Sky Survey, 0.2 degrees wide."""
+    alert = await _load_rubin_alert(external_id, db)
+    if alert.ra is None or alert.dec is None:
+        raise _not_available("sky image")
+    return await _image_response(
+        rubin_lookups.fetch_sky_image(alert.ra, alert.dec), "sky image", alert
+    )
+
+
+@detail_router.get("/live/{external_id}/history")
+@limiter.limit(HISTORY_LIMIT)
+async def get_rubin_history(
+    external_id: str,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    """Every sighting of the alert's object that can be compared fairly, and
+    whether each filter shows it brightening or fading."""
+    alert = await _load_rubin_alert(external_id, db)
+    if not alert.object_id:
+        raise _not_available("brightness history")
+    rows = await _or_502(
+        rubin_lookups.fetch_detections(alert.object_id), "brightness history", alert
+    )
+    response.headers["Cache-Control"] = "public, max-age=900"
+    return {"object_id": alert.object_id, **rubin_lookups.build_history(rows)}

@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.api.alerts_live import _extract_payload_fields
+from app.api.alerts_live import _extract_payload_fields, _snr_explanation
 from app.database import get_db
 from app.main import app
 
@@ -720,12 +720,33 @@ def test_positive_flux_reports_a_magnitude_and_brightening():
     assert "lower number means a brighter source" in b["explanation"]
 
 
+@pytest.mark.parametrize("flux,start", [
+    (100.0, "Brighter than the reference image. Magnitude runs backwards: a lower number"),
+    (-100.0, "Fading: currently dimmer than the reference image."),
+])
+def test_flux_explanations_have_no_em_dash(flux, start):
+    text = _extract_lsst_fields({**LSST_ALERT, "r:psfFlux": flux})["brightness"]["explanation"]
+    assert text.startswith(start)
+    assert "\u2014" not in text
+
+
 def test_snr_is_reported_regardless_of_flux_sign():
     """SNR is the detection-confidence number and must survive either branch."""
     for flux in (-6577.8823, 100.0):
         b = _extract_lsst_fields({**LSST_ALERT, "r:psfFlux": flux})["brightness"]
         assert b["snr"] == pytest.approx(61.19352)
-        assert "Overwhelmingly significant" in b["snr_explanation"]
+        assert b["snr_explanation"] == "Far above random noise."
+
+
+@pytest.mark.parametrize("snr,text", [
+    (None, None),
+    (4.9, "Close to random noise, so treat it with caution."),
+    (5, "Above random noise, and above the usual reporting threshold."),
+    (10, "Well above random noise."),
+    (20, "Far above random noise."),
+])
+def test_snr_text_speaks_of_noise_and_never_of_a_real_detection(snr, text):
+    assert _snr_explanation(snr) == text
 
 
 # --- omission rather than empty rendering -----------------------------------
