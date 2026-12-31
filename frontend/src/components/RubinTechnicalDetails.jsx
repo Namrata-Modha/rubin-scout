@@ -1,6 +1,6 @@
 import { getSourceInfo } from "./SourceBadge";
 import { formatUtcTimestamp, getClassInfo } from "../lib/cosmos";
-import { bandName, scorePercent } from "../lib/rubinWording";
+import { bandName, reliabilityText, scorePercent } from "../lib/rubinWording";
 
 /** Label, value and an optional note. A row whose value is missing is left out. */
 function Rows({ title, rows, children }) {
@@ -84,7 +84,7 @@ export default function RubinTechnicalDetails({ data, externalId, history, compa
           <Rows
             title="Detection quality"
             rows={[
-              ["Reliability", fixed(quality.reliability, 3), quality.hint],
+              ["Reliability", quality.reliability == null ? null : reliabilityText(quality.reliability), quality.hint],
               ["Reliability version", quality.reliability_version && `v${quality.reliability_version}`],
             ]}
           />

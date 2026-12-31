@@ -129,6 +129,15 @@ describe('the page', () => {
     expect(document.body.textContent).not.toMatch(/100\.0%|\b0\.0%/);
   });
 
+  it.each([[0.99997, 'over 0.999'], [0.0001, 'under 0.001'], [1, '1.000'], [0, '0.000']])(
+    'shows a reliability of %f as %s in the details', async (reliability, text) => {
+      answers[ID] = detail({ quality: { reliability, reliability_version: '0.3' } });
+      open();
+      const label = await screen.findByText('Reliability');
+      expect(label.parentElement).toHaveTextContent(`Reliability${text}`);
+    },
+  );
+
   it('writes a sentence instead of a chart for one sighting', async () => {
     answers[`${ID}/history`] = history({ total_sightings: 1, points: [history().points[1]], not_comparable: 0, trends: [] });
     open();
@@ -177,7 +186,7 @@ describe('nothing the old page showed is gone', () => {
   it('keeps the values of a negative alert, and says fainter instead of fading', async () => {
     answers[ID] = detail({ brightness: {
       flux_njy: -31113.02, flux_err_njy: 287.8, snr: 108.1, magnitude: null, trend: 'fading',
-      explanation: 'Fading — currently dimmer than the reference image.',
+      explanation: 'Fading: currently dimmer than the reference image.',
     } });
     answers[`${ID}/history`] = undefined;
     open();

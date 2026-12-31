@@ -720,6 +720,16 @@ def test_positive_flux_reports_a_magnitude_and_brightening():
     assert "lower number means a brighter source" in b["explanation"]
 
 
+@pytest.mark.parametrize("flux,start", [
+    (100.0, "Brighter than the reference image. Magnitude runs backwards: a lower number"),
+    (-100.0, "Fading: currently dimmer than the reference image."),
+])
+def test_flux_explanations_have_no_em_dash(flux, start):
+    text = _extract_lsst_fields({**LSST_ALERT, "r:psfFlux": flux})["brightness"]["explanation"]
+    assert text.startswith(start)
+    assert "\u2014" not in text
+
+
 def test_snr_is_reported_regardless_of_flux_sign():
     """SNR is the detection-confidence number and must survive either branch."""
     for flux in (-6577.8823, 100.0):

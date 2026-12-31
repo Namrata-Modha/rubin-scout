@@ -300,6 +300,14 @@ export function scorePercent(value) {
   return text;
 }
 
+/** Rubin's reliability, 0 to 1 with three decimals, under the same rule. */
+export function reliabilityText(value) {
+  const text = value.toFixed(3);
+  if (value < 1 && text === "1.000") return "over 0.999";
+  if (value > 0 && text === "0.000") return "under 0.001";
+  return text;
+}
+
 function oneSignificantFigure(value) {
   return Number(value.toPrecision(1)).toLocaleString("en-US");
 }

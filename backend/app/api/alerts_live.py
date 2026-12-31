@@ -321,13 +321,13 @@ def _extract_lsst_fields(p: dict) -> dict:
     if magnitude is not None:
         brightness["trend"] = "brightening"
         brightness["explanation"] = (
-            "Brighter than the reference image. Magnitude runs backwards — "
+            "Brighter than the reference image. Magnitude runs backwards: "
             "a lower number means a brighter source."
         )
     elif flux is not None:
         brightness["trend"] = "fading"
         brightness["explanation"] = (
-            "Fading — currently dimmer than the reference image. Rubin "
+            "Fading: currently dimmer than the reference image. Rubin "
             "measures the difference between the two, which can be negative, "
             "and a negative difference has no magnitude."
         )

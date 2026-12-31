@@ -1,6 +1,6 @@
 /** Every sentence the Rubin alert page writes. The alerts here are MOCKS. */
 import { describe, expect, it } from 'vitest';
-import { rubinWording, scorePercent } from '../lib/rubinWording';
+import { reliabilityText, rubinWording, scorePercent } from '../lib/rubinWording';
 
 const NOW = new Date('2026-12-30T12:00:00Z');
 
@@ -388,6 +388,13 @@ describe('scale and scores', () => {
     [0.02, '2.0%'], [0.0006, '0.1%'], [0.0004, 'under 0.1%'], [1e-9, 'under 0.1%'], [0, '0.0%'],
   ])('shows a score of %f as %s', (value, text) => {
     expect(scorePercent(value)).toBe(text);
+  });
+
+  it.each([
+    [1, '1.000'], [0.99996, 'over 0.999'], [0.9996, 'over 0.999'], [0.9994, '0.999'],
+    [0.5, '0.500'], [0.0006, '0.001'], [0.0004, 'under 0.001'], [0, '0.000'],
+  ])('shows a reliability of %f as %s', (value, text) => {
+    expect(reliabilityText(value)).toBe(text);
   });
 
   it('does not name the CATS class', () => {
