@@ -88,6 +88,28 @@ SIMBAD is queried at `simbad.cds.unistra.fr` by default and falls back to the mi
 
 All data flows into PostgreSQL with PostGIS for spatial indexing. The `objects` table contains one row per transient with position, classification, and cross-match results. The `detections` table contains individual brightness measurements forming each object's light curve.
 
+## Rubin Alert Page: Images and History
+
+A Rubin alert page needs more than the stored alert, so three read-only routes fetch the rest when someone opens it. They work for Rubin alerts only (404 for ZTF and unknown alerts), and nothing they fetch is stored in the database.
+
+| Route under `/api/live-alerts/live/{external_id}` | Source | Limit per address | Cached by the browser |
+|---|---|---|---|
+| `/images/{kind}`: `science`, `template` or `difference` | Fink `/cutouts` | 180 a minute | 1 day |
+| `/sky` | Digitized Sky Survey, CDS hips2fits, 0.2 degrees wide | 60 a minute | 1 day |
+| `/history` | Fink `/sources` | 60 a minute | 15 minutes |
+
+Besides the alert itself, one page view makes five requests: three images, one star field and one history. Each limit therefore allows 60 pages a minute, the same as the alert's own route.
+
+**Not an open proxy.** Each route looks the alert up first and sends out only the ID, object ID or position stored in our database. Nothing a caller types reaches Fink or CDS.
+
+**Slow services.** The database connection is given back before the outside service is asked. Fink gets 10 seconds and CDS 15. A network error, 429, 502, 503 or 504 is retried once; a timeout is not, because the visitor has already waited. A failure is a 502 with `no-store`, and the reason goes to the log. Fink answers an unknown alert with 200 and an empty PNG, so an answer is only passed on if it starts like a real PNG or JPEG; otherwise it is a 404. There is no cache on the server, so every visitor's first view of an alert asks Fink again.
+
+**The fair-comparison rule.** Rubin's flux is the difference from an older photo (the template), and Rubin has replaced its templates. Fluxes measured against two different templates are not on one scale: object 313677513720594474 seems to fall from about +45,000 to -22,000 nJy in the z filter, and that is the template changing. So for each filter, `/history` returns only the detections with the same template (version, and first, mean and last date) as that filter's newest detection. Detections before about mid-November 2026 have no template details at Fink and are always left out. `r:templateFlux` is not used to correct anything, because it varies from night to night for the same template. `not_comparable` counts what was left out, and `unusable` counts rows with a missing time, filter, flux or error.
+
+**Trends.** For each filter, the median flux of the first observing night is compared with that of the last one. It is called brightening or fading only if the change is more than 3 times the combined error and more than 10% of the first night's value. A night runs from 12:00 to 12:00 UTC, which is Rubin's own convention (`day_obs`): 12:00 UTC is morning in Chile, while midnight UTC falls in the middle of an evening's observing. Only the first and last nights are compared, so an object that rose and then fell back can be reported as steady.
+
+**IDs are strings** in these answers. They have 18 digits, more than a JavaScript number can hold exactly.
+
 ## Security Architecture
 
 Security is layered, not bolted on. Every request passes through multiple checks.
@@ -196,6 +218,7 @@ Key endpoints:
 - `GET /api/alerts/recent` -- Paginated alerts with classification, time, and probability filters
 - `GET /api/alerts/{oid}` -- Full object detail with light curve and probabilities
 - `GET /api/alerts/conesearch/query` -- Spatial search by RA/Dec/radius
+- `GET /api/live-alerts/live/{external_id}` -- One live Fink alert; for Rubin alerts also `/images/{kind}`, `/sky` and `/history`
 - `GET /api/gw/events` -- All gravitational wave events
 - `POST /api/gw/events/{id}/crossmatch` -- Optical counterpart search (returns 422 until sky maps are ingested)
 - `POST /api/subscriptions` -- Create notification subscription (admin key in prod)

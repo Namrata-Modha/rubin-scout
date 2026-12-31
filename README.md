@@ -23,6 +23,8 @@ Rubin Scout is designed for students, citizen scientists, and researchers new to
 | [GWOSC / GWTC](https://gwosc.org) | Full GWTC catalog of GW events (GPS→UTC, all versions) | Weekly refresh (Fridays 23:20 UTC), plus a startup catch-up if the last run is over 8 days old |
 | [SIMBAD](https://simbad.cds.unistra.fr) | Nearest catalog cross-match within 5 arcsec, with its real separation (CDS host with automatic fallback to the Harvard mirror; set with `SIMBAD_SERVER`) | Every 15-minute ingestion cycle |
 | [Legacy Survey](https://www.legacysurvey.org) | Optical cutout images | On demand |
+| [Fink broker (LSST/Rubin)](https://lsst.fink-portal.org), alert page | Rubin's own three images of an alert (new, older and difference) and the object's brightness history | On demand, not stored |
+| [Digitized Sky Survey](https://archive.stsci.edu/dss/), through [CDS](https://alasky.cds.unistra.fr/hips-image-services/hips2fits) | Star field around a Rubin alert | On demand, not stored |
 | [CHIME/FRB](https://www.chime-frb.ca) | Fast Radio Burst catalog (Catalog 1, 536 FRBs, with positional uncertainties) | Monthly refresh + manual trigger (`POST /api/ingest/chime/trigger`) |
 
 ---
@@ -81,6 +83,10 @@ GET /api/alerts/{oid}/visibility Observatory visibility computation
 GET /api/alerts/conesearch/query PostGIS cone search (ra, dec, radius_arcsec)
 GET /api/ilmt/followup          Follow-up planner (matches in Rubin Scout's own database, SIMBAD, GW events from the previous 30 days, observatory visibility; no verdict)
 GET /api/observatories          Observatory preset list
+GET /api/live-alerts/live/{id}  One live Fink alert (ZTF or Rubin)
+GET /api/live-alerts/live/{id}/images/{kind}  Rubin's science, template or difference image (Rubin alerts only)
+GET /api/live-alerts/live/{id}/sky      Star field around a Rubin alert
+GET /api/live-alerts/live/{id}/history  Brightness history of a Rubin object, only the sightings that can be compared fairly
 GET /api/gw/events              All GW events with candidate counts
 GET /api/gw/stats               Ingested GW event counts by significance tier
 POST /api/gw/events/{id}/crossmatch  GW-optical counterpart search (returns 422 until sky maps are ingested)
@@ -200,8 +206,10 @@ If you use Rubin Scout data in research, cite the upstream sources:
 
 - **IAU star names:** [IAU Catalog of Star Names](https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt), IAU Division C Working Group on Star Names, version 2022-04-04, Creative Commons Attribution, converted to JSON (`backend/app/data/iau_star_names.json`).
 - **SIMBAD:** object data and object type descriptions (`backend/app/data/simbad_object_types.json`) come from [SIMBAD](https://simbad.cds.unistra.fr), operated at CDS, Strasbourg, France: Wenger et al. 2000, A&AS 143, 9, https://doi.org/10.1051/aas:2000332
+- **Rubin images and brightness history:** Vera C. Rubin Observatory alerts, served by the [Fink broker](https://lsst.fink-portal.org): Möller et al. (2021), MNRAS, 501, 3272.
+- **Star field on the Rubin alert page:** Digitized Sky Survey, STScI/NASA, coloured by CDS and served by its hips2fits service.
 
-Naming these sources does not mean that the IAU or CDS endorses Rubin Scout.
+Naming these sources does not mean that the IAU, CDS, STScI, NASA, Fink or the Rubin Observatory endorses Rubin Scout.
 
 ---
 
