@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Waves, Search, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { getGWEvents, seedGWEvents } from "../lib/api";
+import { formatLuminosityDistance } from "../lib/distance";
 import SignificanceBadge, { SIGNIFICANCE_INFO, getSignificanceInfo } from "../components/SignificanceBadge";
 
 const PER_PAGE = 20;
@@ -237,8 +238,8 @@ export default function GravitationalWaves() {
                   <div className="flex items-center gap-4 mt-3 max-sm:flex-wrap max-sm:gap-y-1 text-[10px] text-white/25">
                     {evt.distance_mpc && (
                       <span>
-                        📏 {evt.distance_mpc} million light-years away
-                        {evt.distance_err_mpc ? ` (±${evt.distance_err_mpc})` : ""}
+                        📏 Luminosity distance:{" "}
+                        {formatLuminosityDistance(evt.distance_mpc, evt.distance_err_mpc)}
                       </span>
                     )}
                     {evt.area_90_deg2 && (
