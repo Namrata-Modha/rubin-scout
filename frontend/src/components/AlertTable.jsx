@@ -12,7 +12,7 @@ const getCutoutUrl = (ra, dec, size = 64) => {
 export default function AlertTable({ alerts, loading }) {
   if (loading) {
     return (
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {[...Array(6)].map((_, i) => (
           <div key={i} className="bg-white/[0.03] rounded-xl p-5 animate-pulse h-32" />
         ))}
@@ -31,7 +31,7 @@ export default function AlertTable({ alerts, loading }) {
   }
 
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
       {alerts.map((alert) => (
         <AlertCard key={alert.oid} alert={alert} />
       ))}
@@ -66,7 +66,7 @@ function AlertCard({ alert }) {
         {/* Content - RIGHT SIDE */}
         <div className="flex-1 min-w-0">
           {/* Header: emoji + name + time */}
-          <div className="flex items-start justify-between mb-2">
+          <div className="flex items-start justify-between mb-2 max-[359px]:flex-wrap">
             <div className="flex items-center gap-2.5">
               <span
                 className="text-lg w-8 h-8 rounded-lg flex items-center justify-center"
@@ -92,8 +92,8 @@ function AlertCard({ alert }) {
           </p>
 
           {/* Footer: location + links */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3 text-[10px] text-white/25">
+          <div className="flex items-center justify-between max-lg:flex-wrap max-lg:gap-y-1">
+            <div className="flex items-center gap-3 text-[10px] text-white/25 max-lg:flex-wrap max-lg:gap-y-0.5">
               {alert.constellation && (
                 <>
                   <span>📍 {alert.constellation}</span>

@@ -37,7 +37,7 @@ function MessageBubble({ msg }) {
   if (msg.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-cosmos-600 text-white text-sm leading-relaxed">
+        <div className="max-w-[85%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-cosmos-600 text-white text-sm leading-relaxed max-lg:break-words">
           {msg.text}
         </div>
       </div>
@@ -58,7 +58,7 @@ function MessageBubble({ msg }) {
   return (
     <div className="flex justify-start">
       <div className="max-w-[90%] space-y-2">
-        <div className="rounded-2xl rounded-tl-sm px-4 py-2.5 bg-white/[0.06] border border-white/[0.08] text-white/85 text-sm leading-relaxed whitespace-pre-wrap">
+        <div className="rounded-2xl rounded-tl-sm px-4 py-2.5 bg-white/[0.06] border border-white/[0.08] text-white/85 text-sm leading-relaxed whitespace-pre-wrap max-lg:break-words">
           {msg.text}
         </div>
         {msg.sources?.length > 0 && (
@@ -66,7 +66,7 @@ function MessageBubble({ msg }) {
             {chipLabels(msg.sources).map((label) => (
               <span
                 key={label}
-                className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-white/35"
+                className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-white/35 max-lg:max-w-full max-lg:break-words"
               >
                 {label}
               </span>

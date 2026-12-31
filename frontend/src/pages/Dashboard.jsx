@@ -217,7 +217,7 @@ export default function Dashboard() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-2 pt-2 pb-4">
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-2 pb-4">
           <button
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
@@ -227,7 +227,8 @@ export default function Dashboard() {
             Previous
           </button>
 
-          <div className="flex items-center gap-1">
+          {/* On phones the page numbers take their own row above the buttons */}
+          <div className="flex items-center gap-1 max-sm:order-first max-sm:w-full max-sm:justify-center">
             {Array.from({ length: totalPages }, (_, i) => i + 1)
               .filter((p) => {
                 // Show first, last, and pages near current

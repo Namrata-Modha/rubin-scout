@@ -623,7 +623,7 @@ export default function FollowUpPlanner() {
           <select
             value={form.observatory_key}
             onChange={(e) => updateForm("observatory_key", e.target.value)}
-            className="bg-white/[0.05] border border-white/[0.1] rounded-lg px-3 py-2 text-sm text-white/80 focus:outline-none focus:border-cosmos-500/50 transition-colors min-w-[260px]"
+            className="bg-white/[0.05] border border-white/[0.1] rounded-lg px-3 py-2 text-sm text-white/80 focus:outline-none focus:border-cosmos-500/50 transition-colors min-w-[min(260px,100%)] max-w-full"
             style={{
               backgroundColor: "#1c1c2e",
               color: "rgba(255,255,255,0.75)",
@@ -638,6 +638,12 @@ export default function FollowUpPlanner() {
             ))}
             <option value={CUSTOM_KEY}>Custom coordinates…</option>
           </select>
+          {/* A narrow select cuts its text off, so small phones get the name in full */}
+          {presets[form.observatory_key] && (
+            <p aria-hidden="true" className="min-[412px]:hidden text-[11px] text-white/50 mt-2">
+              {presets[form.observatory_key].name} — {presets[form.observatory_key].location}
+            </p>
+          )}
           {form.observatory_key === ILMT_KEY && (
             <p className="text-[11px] text-white/40 mt-2 leading-relaxed">{ILMT_NOTE}</p>
           )}
@@ -645,7 +651,7 @@ export default function FollowUpPlanner() {
 
         {/* Custom coords — shown only when "custom" selected */}
         {isCustom && (
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className={LABEL_CLS}>Latitude (°N)</label>
               <input

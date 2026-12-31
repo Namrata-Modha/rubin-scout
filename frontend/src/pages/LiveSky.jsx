@@ -187,7 +187,7 @@ function LiveAlertCard({ alert }) {
         </span>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-white/85">{info.name}</p>
-          <p className="text-[11px] text-white/35 truncate">{info.short}</p>
+          <p className="text-[11px] text-white/35 lg:truncate">{info.short}</p>
         </div>
         <SourceBadge alertType={alert.alert_type} />
       </div>
@@ -462,7 +462,7 @@ export default function LiveSky() {
 
       {/* Alert cards grid */}
       {loading ? (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {[...Array(6)].map((_, i) => (
             <div key={i} className="bg-white/[0.03] rounded-xl p-5 animate-pulse h-40" />
           ))}
@@ -476,7 +476,7 @@ export default function LiveSky() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {alerts.map((alert) => (
             <LiveAlertCard key={alert.id} alert={alert} />
           ))}
@@ -485,7 +485,7 @@ export default function LiveSky() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-2 pt-2 pb-4">
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-2 pb-4">
           <button
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
@@ -495,7 +495,8 @@ export default function LiveSky() {
             Previous
           </button>
 
-          <div className="flex items-center gap-1">
+          {/* On phones the page numbers take their own row above the buttons */}
+          <div className="flex items-center gap-1 max-sm:order-first max-sm:w-full max-sm:justify-center">
             {Array.from({ length: totalPages }, (_, i) => i + 1)
               .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
               .reduce((acc, p, i, arr) => {
