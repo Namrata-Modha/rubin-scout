@@ -127,13 +127,19 @@ inside FinkIngestionService, because the two are not a drop-in match:
     record's timestamp matched the query's stopdate side while the last
     matched its startdate side. Pagination therefore walks BACKWARD:
     `startdate` stays fixed at the true window start; `stopdate` shrinks to
-    the oldest timestamp seen in each page, so each subsequent page asks for
-    "everything even older than what's already been collected."
+    PAGE_OVERLAP after the oldest timestamp seen in each page, so each page
+    starts by returning again the exposure the previous one ended in.
+
+    That overlap is required. `stopdate` is exclusive (confirmed live
+    2027-01-01), so using the oldest timestamp itself leaves out the rest of
+    an exposure that a page split. Until 2027-01-01 this service did that, and
+    lost those alerts while reporting the window as drained.
 
     A single visit can also produce many alerts sharing one identical
-    midpointMjdTai, with no finer secondary sort key available to split a
-    cluster safely across a page boundary. A full page sharing one
-    timestamp triggers a targeted recovery fetch (_fetch_cluster) rather
+    midpointMjdTai, with no finer secondary sort key available to resume
+    partway through them. If they are more than a page, the overlap alone
+    cannot get past them: a full page sharing one timestamp
+    triggers a targeted recovery fetch (_fetch_cluster) rather
     than an immediate give-up; only if that also can't confirm the
     cluster's true size does the tag fall back to NOT exhausted. GET with
     query-string parameters was confirmed to return actual alert records
@@ -219,13 +225,33 @@ LSST_TAGS = [
 # this repeatedly within the window rather than truncating at one page.
 PAGE_SIZE = 500
 
-# Safety bound on pages fetched per tag per cycle (10,000 alerts/tag/cycle
-# at PAGE_SIZE=500). If hit, the run logs a warning and does NOT advance its
-# ingestion cursor past the point actually reached -- the next cycle resumes
-# from there rather than silently skipping the unfetched remainder. This is
-# a real possibility (not just theoretical) given the confirmed volume above,
-# e.g. catching up after an extended gap.
-MAX_PAGES_PER_TAG = 20
+# How far each page's stopdate reaches back over the exposure the previous page
+# ended in. All alerts of one exposure share a timestamp and Fink's stopdate is
+# exclusive, so without this the rest of an exposure split by a page is never
+# returned. Must stay well below the time between exposures (never seen under
+# 5s): exposures closer together than this can stop paging, see _fetch_tag_window.
+PAGE_OVERLAP = timedelta(seconds=1)
+
+# Fink's startdate and stopdate are not exact to the microsecond, so a date that
+# must fall before an exposure is set this much before it. Measured on
+# most_likely_sn, 2026-07-14, 20 exposures of 500 or more alerts: with a stopdate
+# 1 microsecond before the exposure, Fink still returned 3 of the 20; with 10
+# microseconds to 5 milliseconds, none. Must stay far below the time between
+# exposures (37 seconds at the closest on that night), or it would skip one.
+FINK_DATE_MARGIN = timedelta(milliseconds=1)
+
+# Safety bound on pages fetched per tag per cycle. If hit, the run logs a
+# warning, does NOT advance its ingestion cursor, and the next cycle retries the
+# identical window -- so a window that always needs more pages than this would
+# never complete.
+#
+# Because of PAGE_OVERLAP a page may move on by only one exposure, so the limit
+# has to cover the exposures in a window, not its alerts / PAGE_SIZE. Exposures
+# are about 37s apart, so MAX_WINDOW_SPAN (30 min) holds about 49. The old
+# limit of 20 was too low: on the busiest known night such a window needs up to
+# 25 pages.
+# Evidence: docs/lsst-ingestion-recovery.md.
+MAX_PAGES_PER_TAG = 60
 
 # On the very first run (no prior completed IngestionLog row for this
 # source), start the window this far back rather than attempting "all of
@@ -726,47 +752,73 @@ class LsstFinkIngestionService:
         ordering" section): the API returns alerts in DESCENDING order by
         r:midpointMjdTai (newest first), not ascending. `start_dt` therefore
         stays FIXED as the true window floor, and the query's `stopdate`
-        shrinks to the oldest timestamp seen in the page just fetched --
-        each subsequent page asks for "everything even older than what's
-        already been collected."
+        shrinks to PAGE_OVERLAP after the oldest timestamp seen in the page
+        just fetched. Each page therefore returns again the exposure the
+        previous page ended in, because that page may have held only part of
+        it. Alerts returned twice are dropped here by r:diaSourceId, so each
+        alert appears once in the result. The same alert found under another
+        tag is not affected.
 
         Returns (alerts, exhausted, reached_mjd):
           alerts     — collected alert dicts, or None if the very first page
                        failed outright (HTTP/parse error).
           exhausted  — True if the window was fully drained (a short page,
-                       or a naturally empty result) before MAX_PAGES_PER_TAG
-                       was reached. False if the safety cap was hit, an HTTP
-                       error interrupted paging partway through, the cursor
-                       could not be safely retreated (missing/non-retreating
-                       timestamp), or a full-page same-timestamp cluster
+                       a naturally empty result, or a cursor that reached
+                       start_dt) before MAX_PAGES_PER_TAG was reached.
+                       False if the safety cap was hit, an HTTP error
+                       interrupted paging partway through, the cursor
+                       could not move further back (missing timestamp, or
+                       exposures closer together than PAGE_OVERLAP that
+                       fill a page), or a full-page same-timestamp cluster
                        could not be confirmed drained even after a targeted
                        recovery attempt (see below).
-          reached_mjd — the oldest point actually processed; equals
-                       start_dt's MJD if the window was fully drained.
+          reached_mjd — start_dt's MJD if the window was fully drained;
+                       otherwise the stopdate paging had got to, or the
+                       timestamp of a cluster that could not be recovered.
 
         A single visit can produce many alerts sharing one identical
-        midpointMjdTai, with no finer secondary sort key to split a
-        cluster safely across a page boundary. If an ENTIRE full page
-        shares one timestamp, this triggers a targeted recovery fetch
-        (_fetch_cluster) rather than guessing; only if that's also capped
+        midpointMjdTai, with no finer secondary sort key to resume partway
+        through them. The overlap handles an exposure that is split by a page
+        but smaller than one. If an ENTIRE full page shares one timestamp,
+        overlapping would only return that page again, so this triggers a
+        targeted recovery fetch (_fetch_cluster) rather than guessing; only if
+        that's also capped
         is the tag marked NOT exhausted with a loud ERROR log. Real
         cluster sizes and the investigation behind this design:
         docs/lsst-ingestion-recovery.md.
         """
         collected: list[dict] = []
+        seen_ids: set = set()
+
+        def collect(alerts: list[dict]) -> None:
+            """Add the alerts not seen yet. One without a diaSourceId cannot be
+            compared, so it is kept; ingest() skips it as invalid."""
+            for alert in alerts:
+                source_id = alert.get("r:diaSourceId")
+                if source_id is not None:
+                    if source_id in seen_ids:
+                        continue
+                    seen_ids.add(source_id)
+                collected.append(alert)
+
         # `cursor_dt` is the shrinking stop-side boundary (walking
         # backward); start_dt itself never moves.
         cursor_dt = stop_dt
         start_mjd = Time(start_dt).mjd
-        start_str = start_dt.strftime("%Y-%m-%d %H:%M:%S.%f")
+        # Ask from just before start_dt, for two reasons. It is also the previous
+        # window's stop, and Fink can leave an exposure at that very moment out of
+        # both. And a startdate on a round time loses far more: at exactly 06:00
+        # (MJD x.25) Fink leaves out every alert whose MJD begins with x.25, which
+        # is the next 14 minutes.
+        start_str = (start_dt - FINK_DATE_MARGIN).strftime("%Y-%m-%d %H:%M:%S.%f")
 
         for _ in range(MAX_PAGES_PER_TAG):
             cursor_str = cursor_dt.strftime("%Y-%m-%d %H:%M:%S.%f")
-            prev_cursor_mjd = Time(cursor_dt).mjd
+            cursor_mjd = Time(cursor_dt).mjd
             batch = await self._fetch_page(tag, start_str, cursor_str)
 
             if batch is None:
-                return (collected if collected else None), False, prev_cursor_mjd
+                return (collected if collected else None), False, cursor_mjd
 
             if not batch:
                 return collected, True, start_mjd
@@ -779,75 +831,70 @@ class LsstFinkIngestionService:
                 cluster_mjd = last_mjd
                 recovered = await self._fetch_cluster(tag, cluster_mjd)
 
-                if recovered is not None:
-                    # Confirmed the full cluster (not just this one capped
-                    # page of it) -- safe to treat as drained and keep
-                    # paging past it, rather than giving up on the tag.
-                    collected.extend(recovered)
-                    logger.warning(
-                        "LSST tag %r: recovered a %d-alert same-timestamp "
-                        "cluster at r:midpointMjdTai=%s via a targeted "
-                        "follow-up fetch (a normal PAGE_SIZE=%d page alone "
-                        "could not confirm it was fully drained).",
-                        tag, len(recovered), cluster_mjd, PAGE_SIZE,
-                    )
-                    if cluster_mjd <= start_mjd:
-                        return collected, True, start_mjd
-                    # Step strictly past the cluster -- it's now fully
-                    # captured, so excluding it from the next page's
-                    # stopdate bound avoids re-triggering this same branch
-                    # on the identical cluster next iteration.
-                    cursor_dt = _mjd_to_datetime(cluster_mjd) - timedelta(microseconds=1)
-                    continue
+                if recovered is None:
+                    if self._last_failure_transient:
+                        logger.warning(
+                            "LSST tag %r: the follow-up fetch for a same-timestamp "
+                            "cluster at r:midpointMjdTai=%s hit a gateway error or "
+                            "timeout; window kept for retry.",
+                            tag, cluster_mjd,
+                        )
+                    else:
+                        logger.error(
+                            "LSST tag %r: a full page of %d alerts all share "
+                            "r:midpointMjdTai=%s, and a targeted follow-up fetch "
+                            "capped at CLUSTER_FETCH_SIZE=%d alerts could not "
+                            "confirm the cluster's true size -- this exceeds "
+                            "automatic recovery. Marking this tag's window as NOT "
+                            "exhausted; the next cycle retries the identical window "
+                            "rather than advancing past unconfirmed data.",
+                            tag, PAGE_SIZE, cluster_mjd, CLUSTER_FETCH_SIZE,
+                        )
+                    collect(batch)
+                    return collected, False, cluster_mjd
 
-                if self._last_failure_transient:
-                    logger.warning(
-                        "LSST tag %r: the follow-up fetch for a same-timestamp "
-                        "cluster at r:midpointMjdTai=%s hit a gateway error or "
-                        "timeout; window kept for retry.",
-                        tag, cluster_mjd,
-                    )
-                else:
-                    logger.error(
-                        "LSST tag %r: a full page of %d alerts all share "
-                        "r:midpointMjdTai=%s, and a targeted follow-up fetch "
-                        "capped at CLUSTER_FETCH_SIZE=%d alerts could not "
-                        "confirm the cluster's true size -- this exceeds "
-                        "automatic recovery. Marking this tag's window as NOT "
-                        "exhausted; the next cycle retries the identical window "
-                        "rather than advancing past unconfirmed data.",
-                        tag, PAGE_SIZE, cluster_mjd, CLUSTER_FETCH_SIZE,
-                    )
-                collected.extend(batch)
-                return collected, False, cluster_mjd
+                # Confirmed the full cluster (not just this one capped page of
+                # it) -- safe to treat as drained and keep paging past it,
+                # rather than giving up on the tag.
+                collect(recovered)
+                logger.warning(
+                    "LSST tag %r: recovered a %d-alert same-timestamp "
+                    "cluster at r:midpointMjdTai=%s via a targeted "
+                    "follow-up fetch (a normal PAGE_SIZE=%d page alone "
+                    "could not confirm it was fully drained).",
+                    tag, len(recovered), cluster_mjd, PAGE_SIZE,
+                )
+                # Step past the cluster, with no overlap: all of it is captured,
+                # and returning it again would stop the paging below.
+                next_cursor_dt = _mjd_to_datetime(cluster_mjd) - FINK_DATE_MARGIN
+            else:
+                collect(batch)
+                if not full_page:
+                    return collected, True, start_mjd
+                if last_mjd is None:
+                    return collected, False, cursor_mjd
+                next_cursor_dt = _mjd_to_datetime(last_mjd) + PAGE_OVERLAP
 
-            collected.extend(batch)
-
-            if not full_page:
+            if next_cursor_dt <= start_dt:
+                # Nothing is left between the window start and the cursor. This
+                # compares the cursor, not last_mjd: a page ending exactly at the
+                # start may still have split the exposure there, so that exposure
+                # is asked for again first.
                 return collected, True, start_mjd
 
-            if last_mjd is None or last_mjd >= prev_cursor_mjd:
-                # General stall guard -- catches what the same-timestamp
-                # cluster check above does NOT: a cluster boundary split
-                # subtly across a page (not the whole page), where shrinking
-                # stopdate to last_mjd would still yield a non-progressing
-                # (or backward) next query even though this page itself
-                # wasn't 100% one timestamp. Rather than loop or guess, stop
-                # and report not-exhausted.
-                #
-                # Note: collected.extend(batch) above already ran, so the
-                # alerts returned here duplicate whatever the previous page
-                # already contributed. That's expected, not an oversight --
-                # ON CONFLICT DO NOTHING at insert time makes the repeat
-                # harmless, and the alternative (dropping this page to avoid
-                # the duplicate) risks silently discarding alerts that were
-                # never actually captured elsewhere.
-                return collected, False, prev_cursor_mjd
+            if next_cursor_dt >= cursor_dt:
+                # The next request would return this same page, or a newer one.
+                # Happens when exposures less than PAGE_OVERLAP apart hold more
+                # alerts than a page, or if Fink ignores the stopdate. What lies
+                # beyond is unknown, so stop and report NOT exhausted.
+                logger.warning(
+                    "LSST tag %r: paging cannot move past r:midpointMjdTai=%s; "
+                    "window kept for retry.",
+                    tag, last_mjd,
+                )
+                return collected, False, cursor_mjd
 
-            if last_mjd <= start_mjd:
-                return collected, True, start_mjd
-
-            cursor_dt = _mjd_to_datetime(last_mjd)
+            cursor_dt = next_cursor_dt
 
         logger.warning(
             "Hit MAX_PAGES_PER_TAG=%d for tag %r; more alerts may remain in "
