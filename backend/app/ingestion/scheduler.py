@@ -69,8 +69,8 @@ FINK_INGESTION_MISFIRE_GRACE_SECONDS = 3600
 CHIME_INGESTION_MISFIRE_GRACE_SECONDS = 24 * 3600
 
 # 15 minutes -- confirmed against real Fink LSST data (see
-# docs/lsst-ingestion-recovery.md): the worst known 15-minute burst carried
-# 8,342/10,000 (83%) of the per-tag/cycle cap, so this interval keeps
+# docs/lsst-ingestion-recovery.md): the worst known 15-minute window needs 17 of
+# the 60 pages that MAX_PAGES_PER_TAG allows, so this interval keeps
 # steady-state cycles comfortably clear of it. That burst is from the night of
 # 2026-07-14; Rubin has been delivering alerts again since 2026-10-30. MUST stay
 # strictly less than MAX_WINDOW_SPAN below.

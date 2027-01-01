@@ -12,11 +12,11 @@ The fix: `window_stop_dt = min(now, window_start_dt + MAX_WINDOW_SPAN)` (since 2
 
 ### Real burst data behind the 30-minute value
 
-Re-bucketing a real `most_likely_sn` pull for the busiest known night (2026-07-14) at 15-minute resolution found the worst single window carried **8,342 alerts — 83% of the 10,000/tag/cycle cap** (`MAX_PAGES_PER_TAG=20` x `PAGE_SIZE=500`). An hourly average across the same night looked far safer (~4,323/cycle) and would have hidden this. `MAX_WINDOW_SPAN` is set to 30 minutes — double the widest window this burst data actually covers — to keep steady-state cycles clear of the cap while still bounding catch-up cost. This value is provisional, tied to the scheduler interval decision below.
+Re-bucketing a real `most_likely_sn` pull for the busiest known night (2026-07-14) at 15-minute resolution found the worst single window carried **8,342 alerts**, 83% of the 10,000 that 20 pages of 500 could hold at the time. (The limit is now 60 pages, and a page no longer always moves on by 500 alerts; see "Alerts lost at page boundaries" below.) An hourly average across the same night looked far safer (~4,323/cycle) and would have hidden this. `MAX_WINDOW_SPAN` is set to 30 minutes — double the widest window this burst data actually covers — to keep steady-state cycles clear of the cap while still bounding catch-up cost. This value is provisional, tied to the scheduler interval decision below.
 
 ## The same-timestamp cluster problem (_fetch_cluster)
 
-A single LSST visit can produce many alerts sharing one exact `r:midpointMjdTai`, and there's no finer-grained, unique, monotonic secondary sort key available from the API. `_fetch_tag_window` detects the case where an entire full page shares one timestamp (a strong signal that instant's true cluster size exceeds `PAGE_SIZE`).
+A single LSST visit can produce many alerts sharing one exact `r:midpointMjdTai`, and there's no finer-grained, unique, monotonic secondary sort key available from the API. An exposure that a page splits is fetched again by the next page (see "Alerts lost at page boundaries" below). That cannot work for an exposure that fills a page by itself, so `_fetch_tag_window` detects the case where an entire full page shares one timestamp (a strong signal that instant's true cluster size exceeds `PAGE_SIZE`).
 
 Originally this just gave up (marked the tag not-exhausted, logged an error). That's an incomplete fix on its own: retrying the *identical* window deterministically re-triggers the same cluster every time — not a temporary partial, a permanent stop for that tag (and, before `MAX_WINDOW_SPAN`, for the other four tags too, since they share one cursor).
 
@@ -73,6 +73,32 @@ In a separate sample of 800 alerts observed on 2026-12-26 before 08:00 UTC (400 
 - When the cursor is already newer than `now - SETTLE_DELAY`, there is nothing to ask for. The run is logged as `"waiting"`, Fink is not called and the cursor does not move. This happens for up to about an hour after the change is first deployed. `check_stall()` ignores these runs, and they do not count as a check in `GET /api/alerts/live/status`.
 - Alerts missed before this fix are not recovered by it.
 
+## Alerts lost at page boundaries (PAGE_OVERLAP)
+
+Fixed 2027-01-01. Until then, busy nights silently lost alerts. On the night of 2027-01-01 UTC production saved 19,624 alerts while Fink listed 21,082, and 1,492 of Fink's were missing. Every affected run was logged `"completed"`.
+
+### Why
+
+`_fetch_tag_window` pages backward in time, 500 alerts per page, and used the oldest timestamp on a full page as the next page's `stopdate`. All alerts of one exposure share a timestamp, and Fink's `stopdate` is exclusive. So when a page ended partway through an exposure, the next page left out the rest of that exposure, and the window was still reported as fully drained.
+
+- All 1,492 missing alerts have the same timestamp as the last alert on some full page.
+- Running the old code again hours later missed the same 1,492, so they were not late arrivals.
+- Ending the next page one second later recovered 1,492 of 1,492.
+
+**`SETTLE_DELAY` did not cause this and does not fix it.** That delay is about alerts that had not reached Fink yet. These alerts were at Fink and were skipped by the paging.
+
+### The fix
+
+- Each page's `stopdate` is now `PAGE_OVERLAP` (1 second) after the oldest timestamp on the previous page, so the exposure the previous page ended in is returned again in full. Repeats are dropped by `r:diaSourceId` before anything reaches the database.
+- If a full page would leave the cursor where it was or move it forward, paging stops and the tag is reported as not drained. The run is then `"partial"` and the same window is retried.
+- A page that ends at the very start of the window no longer counts as the end, because it may have split the exposure there.
+- `MAX_PAGES_PER_TAG` went from 20 to 60. With the overlap, a page may move on by only one exposure. Paging replayed over the real `most_likely_sn` timestamps of 2026-07-14 (36,278 alerts, 00:00 to 12:00 UTC) needs up to 17 pages for a 15-minute window and up to 23 for a 30-minute one; without the overlap it was 10 and 14. At 20, such a 30-minute window would have been retried forever. Exposures about 37 seconds apart give about 49 in 30 minutes.
+
+### Limits
+
+- **Alerts missed on earlier nights are not recovered by this fix.** The cursor has already passed them. Only 2027-01-01 was compared with Fink, so the number lost on other nights is not known.
+- Exposures less than 1 second apart that together hold more than 500 alerts stop the paging, and that window is retried without completing until someone steps in. The smallest gap seen is over 5 seconds.
+
 ## Storage guard
 
 The database has a hard 500 MB limit (Supabase free plan) and was 203 MB on 2026-12-29. A stored Rubin alert takes about 0.85 KB including indexes, so one 41,000-alert night adds about 35 MB. Reaching the limit could affect the whole site, not just Rubin alerts.
@@ -97,7 +123,7 @@ Per-tag volume, gathered live against the two highest-volume nights on record (`
 | `in_tns` | 871 |
 | `extragalactic_lt20mag_candidate` | 65 |
 
-`most_likely_sn` dominates: ~5,574 alerts/hour average across a ~7.4-hour observing session, peaking at 17,293 in the single busiest hour and 8,342 in the single busiest 15-minute window (see above). A daily or hourly cadence would routinely exceed the per-cycle cap on busy nights; a 15-minute provisional interval (`scheduler.py`'s `LSST_INGESTION_INTERVAL_SECONDS`) keeps the worst known case at 83% of the cap. This is provisional pending final confirmation, and `MAX_WINDOW_SPAN` must be revisited together with it if it changes.
+`most_likely_sn` dominates: ~5,574 alerts/hour average across a ~7.4-hour observing session, peaking at 17,293 in the single busiest hour and 8,342 in the single busiest 15-minute window (see above). A daily or hourly cadence would routinely exceed the per-cycle cap on busy nights; a 15-minute provisional interval (`scheduler.py`'s `LSST_INGESTION_INTERVAL_SECONDS`) keeps the worst known case at 17 of the 60 pages allowed. This is provisional pending final confirmation, and `MAX_WINDOW_SPAN` must be revisited together with it if it changes.
 
 ## Recovery: Rubin is delivering alerts again
 

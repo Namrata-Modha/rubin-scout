@@ -336,7 +336,7 @@ async def test_fetch_tag_window_short_page_is_exhausted(httpx_mock):
 @pytest.mark.asyncio
 async def test_fetch_tag_window_full_page_advances_cursor_and_fetches_next(httpx_mock):
     """A full page (== PAGE_SIZE) is NOT assumed to be the end -- the query's
-    stopdate shrinks to the OLDEST alert's own timestamp in the page (the
+    stopdate shrinks to PAGE_OVERLAP after the OLDEST alert in the page (the
     last one, since results are descending) and a follow-up page is
     fetched, walking backward -- proving this is real pagination in the
     confirmed descending direction, not a single fixed-n fetch."""
@@ -364,7 +364,9 @@ async def test_fetch_tag_window_hits_safety_cap_does_not_claim_exhausted(httpx_m
     window is NOT fully drained -- exhausted must be False, so the ingest()
     caller knows not to advance its cursor past this point."""
     def _full_page(offset):
-        return [_alert_at_mjd(i, 61235.9 - (offset + i) * 0.00001) for i in range(PAGE_SIZE)]
+        return [
+            _alert_at_mjd(offset + i, 61235.9 - (offset + i) * 0.00001) for i in range(PAGE_SIZE)
+        ]
 
     for page_i in range(MAX_PAGES_PER_TAG):
         httpx_mock.add_response(
