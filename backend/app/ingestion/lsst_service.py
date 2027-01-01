@@ -232,6 +232,14 @@ PAGE_SIZE = 500
 # 5s): exposures closer together than this can stop paging, see _fetch_tag_window.
 PAGE_OVERLAP = timedelta(seconds=1)
 
+# Fink's startdate and stopdate are not exact to the microsecond, so a date that
+# must fall before an exposure is set this much before it. Measured on
+# most_likely_sn, 2026-07-14, 20 exposures of 500 or more alerts: with a stopdate
+# 1 microsecond before the exposure, Fink still returned 3 of the 20; with 10
+# microseconds to 5 milliseconds, none. Must stay far below the time between
+# exposures (37 seconds at the closest on that night), or it would skip one.
+FINK_DATE_MARGIN = timedelta(milliseconds=1)
+
 # Safety bound on pages fetched per tag per cycle. If hit, the run logs a
 # warning, does NOT advance its ingestion cursor, and the next cycle retries the
 # identical window -- so a window that always needs more pages than this would
@@ -241,7 +249,7 @@ PAGE_OVERLAP = timedelta(seconds=1)
 # has to cover the exposures in a window, not its alerts / PAGE_SIZE. Exposures
 # are about 37s apart, so MAX_WINDOW_SPAN (30 min) holds about 49. The old
 # limit of 20 was too low: on the busiest known night such a window needs up to
-# 23 pages.
+# 25 pages.
 # Evidence: docs/lsst-ingestion-recovery.md.
 MAX_PAGES_PER_TAG = 60
 
@@ -797,7 +805,12 @@ class LsstFinkIngestionService:
         # backward); start_dt itself never moves.
         cursor_dt = stop_dt
         start_mjd = Time(start_dt).mjd
-        start_str = start_dt.strftime("%Y-%m-%d %H:%M:%S.%f")
+        # Ask from just before start_dt, for two reasons. It is also the previous
+        # window's stop, and Fink can leave an exposure at that very moment out of
+        # both. And a startdate on a round time loses far more: at exactly 06:00
+        # (MJD x.25) Fink leaves out every alert whose MJD begins with x.25, which
+        # is the next 14 minutes.
+        start_str = (start_dt - FINK_DATE_MARGIN).strftime("%Y-%m-%d %H:%M:%S.%f")
 
         for _ in range(MAX_PAGES_PER_TAG):
             cursor_str = cursor_dt.strftime("%Y-%m-%d %H:%M:%S.%f")
@@ -851,9 +864,9 @@ class LsstFinkIngestionService:
                     "could not confirm it was fully drained).",
                     tag, len(recovered), cluster_mjd, PAGE_SIZE,
                 )
-                # Step strictly past the cluster, with no overlap: all of it is
-                # captured, and overlapping it would return the same full page.
-                next_cursor_dt = _mjd_to_datetime(cluster_mjd) - timedelta(microseconds=1)
+                # Step past the cluster, with no overlap: all of it is captured,
+                # and returning it again would stop the paging below.
+                next_cursor_dt = _mjd_to_datetime(cluster_mjd) - FINK_DATE_MARGIN
             else:
                 collect(batch)
                 if not full_page:

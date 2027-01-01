@@ -31,20 +31,40 @@ STOP_DT = START_DT + timedelta(minutes=30)
 VISIT_GAP = 37
 
 
-def _request_time_to_mjd(value: str) -> float:
-    """Read a request date the way Fink was seen to on 2027-01-01: a stopdate up
-    to 1 microsecond after an exposure's own timestamp still excluded that
-    exposure, and one 1 millisecond after included it. Dropping what is below a
-    millisecond reproduces both."""
+# How far Fink's date filters were seen to be off, in days: see FakeFink.
+DATE_ERROR = 5e-6 * SECOND
+
+
+def _request_time_to_mjd(value: str, floor_to_ms: bool = True) -> float:
     dt = datetime.strptime(value, "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=timezone.utc)
-    dt = dt.replace(microsecond=dt.microsecond // 1000 * 1000)
+    if floor_to_ms:
+        dt = dt.replace(microsecond=dt.microsecond // 1000 * 1000)
     return 40587 + (dt - datetime(1970, 1, 1, tzinfo=timezone.utc)) / timedelta(days=1)
 
 
 class FakeFink:
-    """`exposures` is a list of (seconds after START_MJD, number of alerts)."""
+    """`exposures` is a list of (seconds after START_MJD, number of alerts).
 
-    def __init__(self, monkeypatch, exposures, fail_requests=(), ignore_stopdate=False):
+    Fink's date filters are not exact to the microsecond, and which way they are
+    off differs per exposure (measured live, 2026-07-14 and 2027-01-01):
+
+    - For many exposures a stopdate equal to the exposure's own timestamp, or a
+      few microseconds after it, still excludes the exposure. One 1 millisecond
+      after always included it. This is the default here: what is below a
+      millisecond is dropped.
+    - For others a stopdate a few microseconds BEFORE the timestamp still returns
+      the exposure, and a startdate that close before it already excludes it.
+      `dates_run_early` gives every exposure this behaviour, up to 5 microseconds.
+
+    Fink also leaves out every alert whose MJD begins with all the digits of the
+    startdate's MJD, so a startdate of x.25 loses x.25 to x.26.
+    `startdate_drops_prefix` turns that on.
+    """
+
+    def __init__(
+        self, monkeypatch, exposures, fail_requests=(), ignore_stopdate=False,
+        dates_run_early=False, startdate_drops_prefix=False,
+    ):
         self.alerts = []
         for seconds, count in exposures:
             for _ in range(count):
@@ -59,6 +79,8 @@ class FakeFink:
         self.requests = 0
         self._fail_requests = fail_requests
         self._ignore_stopdate = ignore_stopdate
+        self._dates_run_early = dates_run_early
+        self._startdate_drops_prefix = startdate_drops_prefix
         monkeypatch.setattr(LsstFinkIngestionService, "_fetch_page", self._answer)
 
     async def _answer(self, tag, start, stop, n=PAGE_SIZE):
@@ -66,12 +88,20 @@ class FakeFink:
         self.requests += 1
         if self.requests in self._fail_requests:
             return None
-        start, stop = _request_time_to_mjd(start), _request_time_to_mjd(stop)
+        if self._dates_run_early:
+            start = _request_time_to_mjd(start, floor_to_ms=False) + DATE_ERROR
+            stop = _request_time_to_mjd(stop, floor_to_ms=False) + DATE_ERROR
+        else:
+            start, stop = _request_time_to_mjd(start), _request_time_to_mjd(stop)
         found = [
             a for a in self.alerts
             if start <= a["r:midpointMjdTai"]
             and (self._ignore_stopdate or a["r:midpointMjdTai"] < stop)
         ]
+        if self._startdate_drops_prefix:
+            found = [
+                a for a in found if not repr(a["r:midpointMjdTai"]).startswith(repr(start))
+            ]
         return [dict(a) for a in found[:n]]
 
     @property
@@ -116,6 +146,48 @@ async def test_exposure_of_a_page_or_more_next_to_split_ones(monkeypatch, size, 
     """`newer` puts alerts in front of the large exposure, so that it is itself
     split by a page before the cluster branch sees it."""
     fink = FakeFink(monkeypatch, [(900, newer), (860, size), (820, 300), (780, 300), (740, 50)])
+    ids, exhausted = await _fetch()
+    _assert_complete(fink, ids, exhausted)
+
+
+@pytest.mark.parametrize(
+    "exposures",
+    [
+        pytest.param([(900, 943), (860, 300), (820, 300), (780, 50)], id="one"),
+        pytest.param([(900, 943), (860, 700), (820, 300), (780, 300)], id="two-in-a-row"),
+    ],
+)
+async def test_paging_gets_past_a_recovered_cluster_when_fink_ignores_microseconds(
+    monkeypatch, caplog, exposures
+):
+    """Stepping back 1 microsecond was not enough: Fink returned the recovered
+    exposure again and the window never completed."""
+    fink = FakeFink(monkeypatch, exposures, dates_run_early=True)
+    ids, exhausted = await _fetch()
+    _assert_complete(fink, ids, exhausted)
+    assert "paging cannot move past" not in caplog.text
+
+
+async def test_exposure_exactly_between_two_windows_is_not_lost(monkeypatch):
+    """One run's stop is the next run's start. Fink can leave an exposure at that
+    very moment out of both, so a window asks from slightly before its start."""
+    # 675 s is 1/128 day, which a float holds exactly.
+    boundary = _mjd_to_datetime(START_MJD + 675 * SECOND)
+    service = LsstFinkIngestionService()
+    found = set()
+    for early, start, stop in ((False, START_DT, boundary), (True, boundary, STOP_DT)):
+        fink = FakeFink(
+            monkeypatch, [(715, 5), (675, 20), (635, 5)], dates_run_early=early
+        )
+        alerts, exhausted, _reached = await service._fetch_tag_window(TAG, start, stop)
+        assert exhausted is True
+        found |= {a["r:diaSourceId"] for a in alerts}
+    assert found == fink.ids
+
+
+async def test_window_starting_on_a_round_time_loses_nothing(monkeypatch):
+    """START_MJD is 61406.25, so these exposures all begin with its digits."""
+    fink = FakeFink(monkeypatch, [(600, 20), (60, 20)], startdate_drops_prefix=True)
     ids, exhausted = await _fetch()
     _assert_complete(fink, ids, exhausted)
 

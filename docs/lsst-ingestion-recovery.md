@@ -75,7 +75,7 @@ In a separate sample of 800 alerts observed on 2026-12-26 before 08:00 UTC (400 
 
 ## Alerts lost at page boundaries (PAGE_OVERLAP)
 
-Fixed 2027-01-01. Until then, busy nights silently lost alerts. On the night of 2027-01-01 UTC production saved 19,624 alerts while Fink listed 21,082, and 1,492 of Fink's were missing. Every affected run was logged `"completed"`.
+Fixed 2027-01-01. Until then, busy nights silently lost alerts. On the night of 2027-01-01 UTC production saved 19,624 of the 21,116 alerts Fink has; 1,492 were missing. Every affected run was logged `"completed"`.
 
 ### Why
 
@@ -92,7 +92,30 @@ Fixed 2027-01-01. Until then, busy nights silently lost alerts. On the night of 
 - Each page's `stopdate` is now `PAGE_OVERLAP` (1 second) after the oldest timestamp on the previous page, so the exposure the previous page ended in is returned again in full. Repeats are dropped by `r:diaSourceId` before anything reaches the database.
 - If a full page would leave the cursor where it was or move it forward, paging stops and the tag is reported as not drained. The run is then `"partial"` and the same window is retried.
 - A page that ends at the very start of the window no longer counts as the end, because it may have split the exposure there.
-- `MAX_PAGES_PER_TAG` went from 20 to 60. With the overlap, a page may move on by only one exposure. Paging replayed over the real `most_likely_sn` timestamps of 2026-07-14 (36,278 alerts, 00:00 to 12:00 UTC) needs up to 17 pages for a 15-minute window and up to 23 for a 30-minute one; without the overlap it was 10 and 14. At 20, such a 30-minute window would have been retried forever. Exposures about 37 seconds apart give about 49 in 30 minutes.
+- `MAX_PAGES_PER_TAG` went from 20 to 60. With the overlap, a page may move on by only one exposure. Paging replayed over the real `most_likely_sn` timestamps of 2026-07-14 (41,631 alerts, 00:00 to 12:00 UTC) needs up to 18 pages for a 15-minute window and up to 25 for a 30-minute one; without the overlap it was 11 and 16. At 20, such a 30-minute window would have been retried forever. Exposures about 37 seconds apart give about 49 in 30 minutes.
+
+### Getting past a recovered exposure (FINK_DATE_MARGIN)
+
+After `_fetch_cluster` recovered an exposure of 500 or more alerts, the next page's `stopdate` was set 1 microsecond before that exposure. Fink's date filters are not that exact. Sometimes it returned the same exposure again, paging stopped as described above, and the tag was reported as not drained. Every retry did the same, so all Rubin ingestion would have stayed stuck on that window. The 1 microsecond step is older than `PAGE_OVERLAP`.
+
+Measured on `most_likely_sn`, 2026-07-14, 20 exposures of 500 or more alerts:
+
+| stopdate before the exposure | exposure still returned |
+|---|---|
+| 1 microsecond | 3 of 20 |
+| 10 microseconds to 5 milliseconds | 0 of 20 |
+
+With `PAGE_OVERLAP` and the 1 microsecond step, the 30-minute windows starting 04:00 and 05:30 UTC that night never completed. 00:00 to 12:00 UTC returned 24,332 alerts.
+
+The step is now `FINK_DATE_MARGIN`, 1 millisecond. Every window completes and all 41,631 alerts are returned, with at most 28 requests per window. Exposures that night were at least 37 seconds apart, so the step cannot skip one.
+
+### Startdates
+
+The same margin is now taken off each window's `startdate`, for two reasons.
+
+**A `startdate` on a round time loses many alerts.** Fink leaves out every alert whose MJD begins with all the digits of the `startdate`'s MJD. At exactly 06:00:00 UTC on 2026-07-14 (MJD 61235.25) it returned nothing before 06:14:24 (61235.26); 1 millisecond earlier or later it returned everything. Half-hour windows on round times therefore returned 36,278 alerts for that night instead of 41,631. Production windows start at a time with microseconds, where this loses practically nothing. Anyone comparing against Fink by hand should avoid round start times.
+
+**An exposure can fall between two windows.** One window's start is the previous window's stop, and for 8 of 13 exposures checked there was a moment, within 3 microseconds of the exposure, at which Fink left it out of both. A run boundary landing on such a moment is very unlikely, and no alert is known to have been lost this way.
 
 ### Limits
 
@@ -123,7 +146,7 @@ Per-tag volume, gathered live against the two highest-volume nights on record (`
 | `in_tns` | 871 |
 | `extragalactic_lt20mag_candidate` | 65 |
 
-`most_likely_sn` dominates: ~5,574 alerts/hour average across a ~7.4-hour observing session, peaking at 17,293 in the single busiest hour and 8,342 in the single busiest 15-minute window (see above). A daily or hourly cadence would routinely exceed the per-cycle cap on busy nights; a 15-minute provisional interval (`scheduler.py`'s `LSST_INGESTION_INTERVAL_SECONDS`) keeps the worst known case at 17 of the 60 pages allowed. This is provisional pending final confirmation, and `MAX_WINDOW_SPAN` must be revisited together with it if it changes.
+`most_likely_sn` dominates: ~5,574 alerts/hour average across a ~7.4-hour observing session, peaking at 17,293 in the single busiest hour and 8,342 in the single busiest 15-minute window (see above). A daily or hourly cadence would routinely exceed the per-cycle cap on busy nights; a 15-minute provisional interval (`scheduler.py`'s `LSST_INGESTION_INTERVAL_SECONDS`) keeps the worst known case at 18 of the 60 pages allowed. This is provisional pending final confirmation, and `MAX_WINDOW_SPAN` must be revisited together with it if it changes.
 
 ## Recovery: Rubin is delivering alerts again
 
